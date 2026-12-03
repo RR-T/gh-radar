@@ -1,0 +1,74 @@
+# pr-radar
+
+A terminal screen that shows the PRs waiting on you and where your own PRs stand. It doesn't
+rely on GitHub notifications, because it asks GitHub directly. It also runs as a quiet
+background check for the do-things menu bar app.
+
+## Install
+
+Needs Go and a working `gh` login (`gh auth login`). pr-radar uses that same login.
+
+```sh
+make install   # builds into ~/.local/bin
+```
+
+## Use
+
+```sh
+pr-radar         # open the screen
+pr-radar check   # one quiet check, for do-things
+```
+
+The screen has two tabs:
+
+- **To review**: PRs where you personally were asked to review, from the repos you've picked.
+  Team requests are left out. A PR comes back if the author asks you to review it again
+  (marked ↻).
+- **My PRs**: your open PRs from every repo, grouped as changes requested, approved, awaiting
+  review, or no reviewer. Drafts are hidden unless you turn them on.
+
+Each row shows CI status and how long it has been waiting. Things that happened since you last
+opened pr-radar are marked ●. Press `?` for the full key list and what each symbol means.
+
+The first time you open it, settings open so you can pick repos. You can come back to them with
+`s`. Every change saves straight away.
+
+## do-things
+
+`pr-radar check` prints lines that do-things reads:
+
+```
+::count 3 to review          a count shown next to the item
+::badge 4                    the menu bar number: PRs to review plus yours with changes requested
+::notify <title> | <body> | <url>
+```
+
+It only sends a notification for something new since its last check, and the very first check
+sends none. Which events notify is set in pr-radar's settings.
+
+Example thing for `~/.config/do-things/things.json`:
+
+```json
+{
+  "id": "pr-radar",
+  "name": "PRs",
+  "command": "open -na Ghostty.app --args -e $SHELL -lc pr-radar",
+  "background": { "command": "pr-radar check", "everyMinutes": 10 }
+}
+```
+
+## Files
+
+- Settings: `~/.config/pr-radar/config.json`
+- Saved results: `~/.cache/pr-radar/state.json`
+
+The screen shows saved results straight away, then refreshes. Only the background check decides
+what to notify about, so having the screen open never swallows a notification.
+
+## Develop
+
+```sh
+make test
+```
+
+The rules for grouping PRs and spotting changes are in `internal/radar`, and they have tests.
