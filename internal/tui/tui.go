@@ -48,6 +48,7 @@ type model struct {
 	spin          spinner.Model
 
 	settings *settings
+	panel    *panel
 }
 
 // Run opens the screen and saves when you last looked on the way out.
@@ -130,7 +131,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin.Style = m.spin.Style.Foreground(m.pal.accent)
 		return m, nil
 	case spinner.TickMsg:
-		if m.loading || (m.settings != nil && m.settings.loading) {
+		if m.loading || (m.settings != nil && m.settings.loading) || (m.panel != nil && (m.panel.loading() || m.panel.sumLoading)) {
 			var cmd tea.Cmd
 			m.spin, cmd = m.spin.Update(msg)
 			return m, cmd
@@ -159,6 +160,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.nextAt = time.Now().Add(wait)
 		gen := m.gen
 		return m, tea.Tick(wait, func(time.Time) tea.Msg { return refreshMsg{gen} })
+	case detailMsg:
+		return m, m.gotDetail(msg)
+	case summaryMsg:
+		m.gotSummary(msg)
+		return m, nil
 	case reposMsg:
 		if m.settings != nil {
 			m.settings.loaded(msg)
@@ -170,6 +176,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.settings != nil {
 			return m.settingsKey(msg)
+		}
+		if m.panel != nil {
+			return m.panelKey(msg)
 		}
 		return m.mainKey(msg)
 	}
@@ -207,6 +216,11 @@ func (m model) mainKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.err = nil
 		return m, m.refresh()
+	case "space", " ":
+		if m.showHelp || m.err != nil && m.snap == nil {
+			return m, nil
+		}
+		return m, m.openPanel()
 	case "s":
 		m.settings = newSettings(&m)
 		return m, tea.Batch(m.settings.load(), m.spin.Tick)
@@ -220,6 +234,9 @@ func (m model) View() tea.View {
 		body = m.settingsView()
 	} else {
 		body = m.mainView()
+		if m.panel != nil {
+			body = m.overlay(body)
+		}
 	}
 	v := tea.NewView(body)
 	v.AltScreen = true
@@ -277,7 +294,7 @@ func (m model) mainView() string {
 		{"My PRs", count(len(m.view.Mine)), m.tab == 1},
 	}, w)...)
 
-	footer := []key{{"tab", "switch"}, {"↑/↓", "move"}, {"enter", "open"}, {"r", "refresh"}, {"s", "settings"}, {"?", "help"}, {"q", "quit"}}
+	footer := []key{{"tab", "switch"}, {"↑/↓", "move"}, {"enter", "open"}, {"space", "summary"}, {"r", "refresh"}, {"s", "settings"}, {"?", "help"}, {"q", "quit"}}
 
 	switch {
 	case errors.Is(m.err, github.ErrAuth):
@@ -562,6 +579,7 @@ func (m model) helpLines() []string {
 		row("To review", p.c("↻ asked again", p.accent), p.c(" the author wants another look", p.dim), sep, p.c("● new", p.pink), p.c(" since you last opened pr-radar", p.dim)),
 		"",
 		row("Keys", p.c("tab", p.fg), p.c(" switch list   ", p.dim), p.c("↑/↓ j/k", p.fg), p.c(" move   ", p.dim), p.c("g/G", p.fg), p.c(" top/bottom   ", p.dim), p.c("enter/o", p.fg), p.c(" open in browser", p.dim)),
+		row("", p.c("space", p.fg), p.c(" summary of the selected PR, written by Claude when you open it", p.dim)),
 		row("", p.c("r", p.fg), p.c(" refresh now   ", p.dim), p.c("s", p.fg), p.c(" settings   ", p.dim), p.c("q", p.fg), p.c(" quit", p.dim)),
 	}
 }
