@@ -1,6 +1,7 @@
 package radar
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -101,10 +102,11 @@ func TestApply(t *testing.T) {
 			{Repo: "x/y", Number: 3, Group: Approved, Since: at(1)},
 			{Repo: "x/y", Number: 4, Group: Changes, Since: at(2)},
 			{Repo: "x/y", Number: 5, Group: Awaiting, Draft: true},
+			{Repo: "x/unwatched", Number: 6, Group: Approved, Since: at(3)},
 		},
 	}
 
-	v := Apply(s, Filters{Watched: []string{"org/api"}})
+	v := Apply(s, Filters{Watched: []string{"org/api", "x/y"}})
 	if len(v.Review) != 1 || v.Review[0].Number != 1 {
 		t.Fatalf("review = %+v", v.Review)
 	}
@@ -120,7 +122,7 @@ func TestApply(t *testing.T) {
 	}
 
 	all := Apply(s, Filters{ShowDrafts: true})
-	if len(all.Review) != 2 || len(all.Mine) != 5 || all.Review[0].Number != 2 {
+	if len(all.Review) != 2 || len(all.Mine) != 6 || all.Review[0].Number != 2 {
 		t.Fatalf("nil watched should show all repos, newest first: %+v", all.Review)
 	}
 }
@@ -135,4 +137,27 @@ func equal(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+func TestStacksStayTogether(t *testing.T) {
+	st := func(pos int) Stack { return Stack{Number: 4, Pos: pos, Size: 3} }
+	s := Snapshot{Mine: []PR{
+		{Repo: "x/y", Number: 10, Group: Awaiting, Since: at(1), Stack: st(1)},
+		{Repo: "x/y", Number: 20, Group: Awaiting, Since: at(5)},
+		{Repo: "x/y", Number: 12, Group: Changes, Since: at(1), Stack: st(3)},
+		{Repo: "x/y", Number: 11, Group: Approved, Since: at(1), Stack: st(2)},
+		{Repo: "x/z", Number: 10, Group: Approved, Since: at(1), Stack: Stack{Number: 4, Pos: 1, Size: 1}},
+	}}
+	got := []string{}
+	for _, p := range Apply(s, Filters{}).Mine {
+		got = append(got, p.Key())
+	}
+	want := []string{"x/y#10", "x/y#11", "x/y#12", "x/z#10", "x/y#20"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	below := StackBelow(s.Mine, s.Mine[3])
+	if len(below) != 2 || below[0].Number != 10 || below[1].Number != 11 {
+		t.Fatalf("below = %+v", below)
+	}
 }

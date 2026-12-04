@@ -73,7 +73,7 @@ func (m *model) openPanel() tea.Cmd {
 	fetch := func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		d, err := github.FetchDetail(ctx, pr.Repo, pr.Number)
+		d, err := src.fetchDetail(ctx, pr.Repo, pr.Number)
 		return detailMsg{key, d, err}
 	}
 	return tea.Batch(fetch, m.spin.Tick)
@@ -91,7 +91,8 @@ func (m *model) gotDetail(msg detailMsg) tea.Cmd {
 		return nil
 	}
 	pn.detail = &msg.d
-	if text, ok := summary.Cached(summary.Key(pn.pr.Repo, pn.pr.Number, msg.d.HeadSHA)); ok {
+	changes := pn.kind == panelChanges
+	if text, ok := src.cachedSummary(summary.Key(pn.pr.Repo, pn.pr.Number, msg.d, changes)); ok {
 		pn.sum = text
 		return nil
 	}
@@ -100,7 +101,7 @@ func (m *model) gotDetail(msg detailMsg) tea.Cmd {
 	write := func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		text, err := summary.Write(ctx, pr.Repo, pr.Number, pr.Title, d)
+		text, err := src.writeSummary(ctx, pr.Repo, pr.Number, pr.Title, d, changes)
 		return summaryMsg{pr.Key(), text, err}
 	}
 	return tea.Batch(write, m.spin.Tick)
@@ -177,7 +178,13 @@ func (m model) overlay(base string) string {
 	}
 	box = append(box, edge([]cell{p.c(strings.Repeat("─", inner), p.line)}), edge(keys), bg.Render("╰"+strings.Repeat("─", w-2)+"╯"))
 
-	faint := lipgloss.NewStyle().Foreground(p.faint)
+	return m.fadeBehind(base, box, x, w, top)
+}
+
+// fadeBehind draws box over the screen at column x and line top, and fades
+// everything around it.
+func (m model) fadeBehind(base string, box []string, x, w, top int) string {
+	faint := lipgloss.NewStyle().Foreground(m.pal.faint)
 	lines := strings.Split(base, "\n")
 	for i := range lines {
 		plain := ansi.Strip(lines[i])
@@ -255,7 +262,15 @@ func (m model) panelLines(inner int) [][]cell {
 		}
 		n := 0
 		for _, src := range plainText(text) {
-			for _, l := range strings.Split(ansi.Wrap(src, width, ""), "\n") {
+			// A "- " point wraps with its later lines tucked under its text.
+			hang := ""
+			if strings.HasPrefix(src, "- ") {
+				hang = "  "
+			}
+			for i, l := range strings.Split(ansi.Wrap(src, width-len(hang), ""), "\n") {
+				if i > 0 {
+					l = hang + l
+				}
 				if maxLines > 0 && n == maxLines {
 					row(p.c(indent, p.fg), p.c("…", p.dim))
 					return
@@ -319,6 +334,33 @@ func (m model) panelLines(inner int) [][]cell {
 		row(p.c("Couldn't get a summary: "+pn.sumErr.Error(), p.dim))
 	default:
 		para(pn.sum, "", p.fg, true, 0)
+	}
+
+	if st := d.Stack; st != nil {
+		gap()
+		head("STACK", fmt.Sprintf("#%d  ·  %s into %s  ·  merges bottom first", st.Number, plural(len(st.Entries), "PR"), st.Base))
+		for _, e := range st.Entries {
+			mark, col := "  ", p.fg
+			if e.Number == pr.Number {
+				mark, col = "› ", p.accent
+			}
+			status := map[string]cell{
+				"APPROVED": p.c("✓ approved", p.green), "CHANGES_REQUESTED": p.c("✗ changes", p.red), "REVIEW_REQUIRED": p.c("○ waiting", p.amber),
+			}[e.Decision]
+			switch {
+			case e.State == "MERGED":
+				status = p.c("merged", p.dim)
+			case e.State == "CLOSED":
+				status = p.c("closed", p.dim)
+			case e.Draft:
+				status = p.c("◌ draft", p.dim)
+			case status.text == "":
+				status = p.c("- no reviewer", p.dim)
+			}
+			num := fmt.Sprintf("%d  #%-6d", e.Pos, e.Number)
+			title := fit(e.Title, max(10, inner-2-len(num)-16))
+			row(p.b(mark, p.accent), p.c(num, p.dim), p.c(title+"  ", col), status)
+		}
 	}
 
 	switch pn.kind {

@@ -38,8 +38,8 @@ var refreshChoices = []int{5, 10, 15, 30, 60}
 func newSettings(m *model) *settings {
 	s := &settings{loading: true, watched: map[string]bool{}, known: map[string]bool{}, folded: map[string]bool{}}
 	if m.cfg.Watched == nil && m.snap != nil {
-		// First visit: start with the repos you've already been asked to review in.
-		for _, p := range m.snap.Review {
+		// First visit: start with the repos you already have PRs in.
+		for _, p := range append(m.snap.Review, m.snap.Mine...) {
 			s.watched[p.Repo] = true
 		}
 	}
@@ -303,7 +303,7 @@ func (m model) reposView(lines []string) ([]string, []key) {
 	p, w, s, now := m.pal, m.width, m.settings, time.Now()
 	keys := []key{{"space", "watch"}, {"a", "all in org"}, {"n", "none in org"}, {"←/→", "fold org"}, {"/", "filter"}, {"tab", "section"}, {"esc", "back"}}
 
-	intro := []cell{{text: "  "}, p.c("Pick the repos whose review requests you want to see. Your own PRs always show, from any repo.", p.dim)}
+	intro := []cell{{text: "  "}, p.c("Pick the repos to watch. Both lists only show PRs from these repos.", p.dim)}
 	switch {
 	case s.filtering:
 		intro = []cell{{text: "  "}, p.b("/ ", p.accent), p.c(s.filter, p.fg), p.c("█", p.accent)}

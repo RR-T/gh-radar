@@ -30,6 +30,8 @@ fragment pr on PullRequest {
     nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } } }
   }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  stack { number size }
+  stackEntry { position }
 }`
 
 const prsQuery = `query($review: String!, $mine: String!) {
@@ -43,6 +45,13 @@ type login struct {
 }
 
 type prNode struct {
+	Stack *struct {
+		Number int `json:"number"`
+		Size   int `json:"size"`
+	} `json:"stack"`
+	StackEntry *struct {
+		Position int `json:"position"`
+	} `json:"stackEntry"`
 	Number     int       `json:"number"`
 	Title      string    `json:"title"`
 	URL        string    `json:"url"`
@@ -105,6 +114,9 @@ func (n prNode) raw() radar.Raw {
 	}
 	for _, v := range n.Reviews.Nodes {
 		r.Reviews = append(r.Reviews, radar.Review{Login: name(v.Author), State: v.State, At: v.SubmittedAt})
+	}
+	if n.Stack != nil && n.StackEntry != nil {
+		r.Stack = radar.Stack{Number: n.Stack.Number, Pos: n.StackEntry.Position, Size: n.Stack.Size}
 	}
 	if c := n.Commits.Nodes; len(c) > 0 && c[0].Commit.StatusCheckRollup != nil {
 		r.CIState = c[0].Commit.StatusCheckRollup.State

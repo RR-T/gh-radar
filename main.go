@@ -2,6 +2,7 @@
 //
 //	pr-radar          open the screen
 //	pr-radar check    run one quiet check and print lines for do-things
+//	pr-radar demo     open the screen on made-up PRs, to try things safely
 package main
 
 import (
@@ -26,8 +27,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "pr-radar:", err)
 			os.Exit(1)
 		}
+	case args[0] == "demo":
+		if err := tui.RunDemo(); err != nil {
+			fmt.Fprintln(os.Stderr, "pr-radar:", err)
+			os.Exit(1)
+		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: pr-radar [check]")
+		fmt.Fprintln(os.Stderr, "usage: pr-radar [check | demo]")
 		os.Exit(2)
 	}
 }

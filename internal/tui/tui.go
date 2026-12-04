@@ -26,6 +26,12 @@ type (
 	}
 	refreshMsg struct{ gen int }
 	clockMsg   struct{}
+	mergedMsg  struct {
+		pr     radar.PR
+		stack  []radar.PR
+		method string
+		err    error
+	}
 )
 
 type model struct {
@@ -49,6 +55,16 @@ type model struct {
 
 	settings *settings
 	panel    *panel
+	picker   *picker
+	people   map[string][]github.Person // each repo's possible reviewers, kept while the app is open
+
+	confirm  *radar.PR  // waiting for y/n to merge this one
+	stackUp  []radar.PR // with confirm: the stack's PRs being merged with it, bottom first
+	merging  *radar.PR
+	mergingN int                  // how many PRs, when merging a stack
+	done     string               // a green note in the bottom bar until the next key
+	mergeErr *mergeFail           // shown in a box until closed
+	gone     map[string]time.Time // PRs merged here, hidden while GitHub's search catches up
 }
 
 // Run opens the screen and saves when you last looked on the way out.
@@ -58,16 +74,23 @@ func Run() error {
 		return fmt.Errorf("reading settings: %w", err)
 	}
 	st, _ := store.LoadState()
+	if demo {
+		cfg = store.Config{RefreshMinutes: cfg.RefreshMinutes, ShowDrafts: true}
+		st = store.State{LastViewed: time.Now().Add(-3 * time.Hour)}
+	}
 	m := model{cfg: cfg, snap: st.Latest, lastViewed: st.LastViewed, width: 120, height: 32, pal: newPalette(true)}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	m.spin.Style = m.spin.Style.Foreground(m.pal.accent)
 	m.applyFilters()
-	if cfg.Watched == nil {
+	if cfg.Watched == nil && !demo {
 		m.settings = newSettings(&m)
 	}
 
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return err
+	}
+	if demo {
+		return nil
 	}
 	return store.UpdateState(func(s *store.State) { s.LastViewed = time.Now() })
 }
@@ -87,7 +110,7 @@ func clock() tea.Cmd {
 func fetch() tea.Msg {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	s, err := github.FetchPRs(ctx)
+	s, err := src.fetchPRs(ctx)
 	return fetchedMsg{s, err}
 }
 
@@ -107,11 +130,31 @@ func (m *model) refresh() tea.Cmd {
 func (m *model) applyFilters() {
 	if m.snap != nil {
 		m.view = radar.Apply(*m.snap, m.cfg.Filters())
+		m.view.Mine = m.withoutGone(m.view.Mine)
+		m.view.Review = m.withoutGone(m.view.Review)
 	}
 	for t := range m.cursor {
 		n := len(m.rows(t))
 		m.cursor[t] = max(0, min(m.cursor[t], n-1))
 	}
+}
+
+func prKey(pr radar.PR) string { return fmt.Sprintf("%s#%d", pr.Repo, pr.Number) }
+
+// withoutGone drops PRs merged from here in the last 10 minutes, since
+// GitHub's search can still list them as open for a while.
+func (m model) withoutGone(prs []radar.PR) []radar.PR {
+	if len(m.gone) == 0 {
+		return prs
+	}
+	out := prs[:0:0]
+	for _, pr := range prs {
+		if at, ok := m.gone[prKey(pr)]; ok && time.Since(at) < 10*time.Minute {
+			continue
+		}
+		out = append(out, pr)
+	}
+	return out
 }
 
 func (m model) rows(t int) []radar.PR {
@@ -131,7 +174,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin.Style = m.spin.Style.Foreground(m.pal.accent)
 		return m, nil
 	case spinner.TickMsg:
-		if m.loading || (m.settings != nil && m.settings.loading) || (m.panel != nil && (m.panel.loading() || m.panel.sumLoading)) {
+		if m.loading || m.merging != nil || (m.settings != nil && m.settings.loading) || (m.panel != nil && (m.panel.loading() || m.panel.sumLoading)) || (m.picker != nil && (m.picker.loading() || m.picker.sending)) {
 			var cmd tea.Cmd
 			m.spin, cmd = m.spin.Update(msg)
 			return m, cmd
@@ -155,7 +198,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.snap = &msg.snap
 			m.applyFilters()
 			snap := msg.snap
-			_ = store.UpdateState(func(s *store.State) { s.Latest = &snap; s.LastError = "" })
+			if !demo {
+				_ = store.UpdateState(func(s *store.State) { s.Latest = &snap; s.LastError = "" })
+			}
 		}
 		m.nextAt = time.Now().Add(wait)
 		gen := m.gen
@@ -165,6 +210,35 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case summaryMsg:
 		m.gotSummary(msg)
 		return m, nil
+	case peopleMsg:
+		m.gotPeople(msg)
+		return m, nil
+	case prReviewMsg:
+		m.gotPRReview(msg)
+		return m, nil
+	case requestedMsg:
+		return m, m.gotRequested(msg)
+	case mergedMsg:
+		m.merging = nil
+		if msg.err != nil {
+			m.mergeErr = &mergeFail{msg.pr, mergeProblem(msg.err)}
+			return m, nil
+		}
+		if m.gone == nil {
+			m.gone = map[string]time.Time{}
+		}
+		m.gone[prKey(msg.pr)] = time.Now()
+		for _, p := range msg.stack {
+			m.gone[prKey(p)] = time.Now()
+		}
+		m.applyFilters()
+		if len(msg.stack) > 1 {
+			m.done = fmt.Sprintf("Merged %s stack up to #%d (%d PRs)", m.repoName(msg.pr.Repo), msg.pr.Number, len(msg.stack))
+		} else {
+			m.done = fmt.Sprintf("Merged %s #%d (%s)", m.repoName(msg.pr.Repo), msg.pr.Number, msg.method)
+		}
+		m.err = nil
+		return m, m.refresh()
 	case reposMsg:
 		if m.settings != nil {
 			m.settings.loaded(msg)
@@ -180,6 +254,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.panel != nil {
 			return m.panelKey(msg)
 		}
+		if m.mergeErr != nil {
+			return m.mergeErrKey(msg)
+		}
+		if m.picker != nil {
+			return m.pickerKey(msg)
+		}
 		return m.mainKey(msg)
 	}
 	return m, nil
@@ -187,7 +267,35 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) mainKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.rows(m.tab)
+	if m.confirm != nil {
+		pr := *m.confirm
+		m.confirm = nil
+		stack := m.stackUp
+		m.stackUp = nil
+		if msg.String() == "y" {
+			m.merging, m.mergingN = &pr, len(stack)
+			return m, tea.Batch(merge(pr, stack), m.spin.Tick)
+		}
+		return m, nil
+	}
+	m.done = ""
 	switch msg.String() {
+	case "a":
+		if m.tab != 1 || len(rows) == 0 || m.showHelp || rows[m.cursor[1]].Group != radar.NoReview {
+			return m, nil
+		}
+		return m, m.openPicker(rows[m.cursor[1]])
+	case "m":
+		if m.tab != 1 || len(rows) == 0 || m.merging != nil || m.showHelp {
+			return m, nil
+		}
+		pr := rows[m.cursor[1]]
+		stack, ok := m.canMerge(pr)
+		if !ok {
+			return m, nil
+		}
+		m.confirm, m.stackUp = &pr, stack
+		return m, nil
 	case "q", "esc":
 		if m.showHelp {
 			m.showHelp = false
@@ -222,10 +330,20 @@ func (m model) mainKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.openPanel()
 	case "s":
+		if demo {
+			return m, nil
+		}
 		m.settings = newSettings(&m)
 		return m, tea.Batch(m.settings.load(), m.spin.Tick)
 	}
 	return m, nil
+}
+
+// mergeProblem keeps GitHub's reason for refusing a merge short.
+func mergeProblem(err error) string {
+	s := strings.TrimPrefix(err.Error(), "GraphQL: ")
+	s = strings.TrimSuffix(strings.TrimSpace(s), "(mergePullRequest)")
+	return strings.TrimSpace(s)
 }
 
 func (m model) View() tea.View {
@@ -236,6 +354,10 @@ func (m model) View() tea.View {
 		body = m.mainView()
 		if m.panel != nil {
 			body = m.overlay(body)
+		} else if m.mergeErr != nil {
+			body = m.mergeErrBox(body)
+		} else if m.picker != nil {
+			body = m.pickerBox(body)
 		}
 	}
 	v := tea.NewView(body)
@@ -281,6 +403,9 @@ func (m model) mainView() string {
 	default:
 		right = []cell{p.c(updated, p.dim), p.c("  ·  ", p.faint), p.c("next check in "+until(m.nextAt, now), p.dim)}
 	}
+	if demo {
+		right = append([]cell{p.b("DEMO", p.pink), p.c(", made-up PRs  ·  ", p.dim)}, right...)
+	}
 	lines = append(lines, "", p.header(nil, right, w), "")
 
 	count := func(n int) string {
@@ -295,6 +420,14 @@ func (m model) mainView() string {
 	}, w)...)
 
 	footer := []key{{"tab", "switch"}, {"↑/↓", "move"}, {"enter", "open"}, {"space", "summary"}, {"r", "refresh"}, {"s", "settings"}, {"?", "help"}, {"q", "quit"}}
+	if rows := m.rows(1); m.tab == 1 && len(rows) > 0 && m.mergeable(rows[m.cursor[1]]) {
+		footer = append(footer[:4], append([]key{{"m", "merge"}}, footer[4:]...)...)
+	} else if m.tab == 1 && len(rows) > 0 && rows[m.cursor[1]].Group == radar.NoReview {
+		footer = append(footer[:4], append([]key{{"a", "ask for review"}}, footer[4:]...)...)
+	}
+	if m.confirm != nil {
+		footer = []key{{"y", "merge"}, {"n", "cancel"}}
+	}
 
 	switch {
 	case errors.Is(m.err, github.ErrAuth):
@@ -324,7 +457,7 @@ func (m model) mainView() string {
 		lines = m.centred(lines, [][]cell{
 			{cell{m.spin.View() + "  ", p.b("", p.accent).style}, p.b("Fetching your PRs from GitHub", p.fg)},
 			nil,
-			{p.c("Checking "+n+" repos for review requests, and all your open PRs", p.dim)},
+			{p.c("Checking "+n+" repos for review requests and your open PRs", p.dim)},
 		})
 		footer = []key{{"s", "settings"}, {"q", "quit"}}
 	case m.showHelp:
@@ -345,7 +478,11 @@ func (m model) mainView() string {
 		lines = append(lines, "")
 	}
 	lines = lines[:max(0, m.height-1)]
-	return strings.Join(append(lines, p.footer(footer, w)), "\n")
+	bottom := p.footer(footer, w)
+	if bar := m.mergeBar(); bar != "" {
+		bottom = bar
+	}
+	return strings.Join(append(lines, bottom), "\n")
 }
 
 // centred adds message lines in the middle of the space left.
@@ -441,10 +578,12 @@ func (m model) table(used int) []string {
 		pr := rows[i]
 		sel := i == cur
 		mark := p.c("  ", p.accent)
-		titleCell := p.c(fit(pr.Title, m.titleWidth())+" ", p.fg)
+		stack := stackMark(rows, i)
+		tw := m.titleWidth() - len([]rune(stack))
+		titleCell := p.c(fit(pr.Title, tw)+" ", p.fg)
 		if sel {
 			mark = p.b("› ", p.accent)
-			titleCell = p.b(fit(pr.Title, m.titleWidth())+" ", p.fg)
+			titleCell = p.b(fit(pr.Title, tw)+" ", p.fg)
 		}
 		num := fmt.Sprintf(" #%d", pr.Number)
 		short := m.repoName(pr.Repo)
@@ -461,7 +600,7 @@ func (m model) table(used int) []string {
 		ci.text = fit(ci.text, colCI)
 		status, who := m.status(pr)
 		cells := []cell{
-			mark, p.c(repoName, p.dim), p.c(repoNum, p.fg), titleCell,
+			mark, p.c(repoName, p.dim), p.c(repoNum, p.fg), p.c(stack, p.accent), titleCell,
 			p.c(fit(who, m.whoWidth()), p.dim), p.c(rfit(ago(pr.Since, now), colAge)+"   ", p.dim), ci, status,
 		}
 		var bg = p.selBg
@@ -554,7 +693,7 @@ func (m model) emptyLines(used int) []string {
 		msg = [][]cell{
 			{p.b("○  ", p.dim), p.b("No open PRs", p.fg)},
 			nil,
-			{p.c("PRs you open in any repo will show here.", p.dim)},
+			{p.c("PRs you open in a watched repo will show here.", p.dim)},
 		}
 		if m.view.HiddenDrafts > 0 {
 			msg = append(msg, []cell{p.c(fmt.Sprintf("%d draft hidden  ·  turn drafts on in settings", m.view.HiddenDrafts), p.dim)})
@@ -580,6 +719,9 @@ func (m model) helpLines() []string {
 		"",
 		row("Keys", p.c("tab", p.fg), p.c(" switch list   ", p.dim), p.c("↑/↓ j/k", p.fg), p.c(" move   ", p.dim), p.c("g/G", p.fg), p.c(" top/bottom   ", p.dim), p.c("enter/o", p.fg), p.c(" open in browser", p.dim)),
 		row("", p.c("space", p.fg), p.c(" summary of the selected PR, written by Claude when you open it", p.dim)),
+		row("", p.c("m", p.fg), p.c(" merge your selected PR once it's approved (asks first); in a stack, merges everything below it too", p.dim)),
+		row("", p.c("a", p.fg), p.c(" ask people to review your selected PR, when nobody has been asked yet", p.dim)),
+		row("Stacks", p.c("┌ ├ └", p.accent), p.c(" PRs in one GitHub stack, bottom first, with their place in it", p.dim)),
 		row("", p.c("r", p.fg), p.c(" refresh now   ", p.dim), p.c("s", p.fg), p.c(" settings   ", p.dim), p.c("q", p.fg), p.c(" quit", p.dim)),
 	}
 }

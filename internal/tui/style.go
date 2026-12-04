@@ -13,17 +13,17 @@ import (
 // palette holds the fixed colours. Normal text uses the terminal's own
 // colour, so it suits whatever theme Ghostty is using.
 type palette struct {
-	fg, dim, faint, line, accent, pink, green, red, amber, pillBg, pillFg, selBg, warnBg color.Color
+	fg, dim, faint, line, accent, pink, green, red, amber, pillBg, pillFg, selBg, warnBg, okBg color.Color
 }
 
 func newPalette(dark bool) palette {
 	c := lipgloss.Color
 	if dark {
 		return palette{lipgloss.NoColor{}, c("#8d8d99"), c("#4a4b55"), c("#33343d"), c("#a48cff"), c("#ee6ff8"),
-			c("#3fcf8e"), c("#ff6b78"), c("#e8b64c"), c("#5f5fd7"), c("#ffffd7"), c("#2a2450"), c("#3a1d24")}
+			c("#3fcf8e"), c("#ff6b78"), c("#e8b64c"), c("#5f5fd7"), c("#ffffd7"), c("#2a2450"), c("#3a1d24"), c("#16301f")}
 	}
 	return palette{lipgloss.NoColor{}, c("#5e5e6a"), c("#b4b4be"), c("#dcdce2"), c("#6236d8"), c("#a8219a"),
-		c("#0d7a4e"), c("#c02838"), c("#8a5700"), c("#5f5fd7"), c("#ffffff"), c("#ebe5ff"), c("#fde8eb")}
+		c("#0d7a4e"), c("#c02838"), c("#8a5700"), c("#5f5fd7"), c("#ffffff"), c("#ebe5ff"), c("#fde8eb"), c("#e3f5ea")}
 }
 
 // cell is a piece of text in one style. A row is a list of cells, which lets
@@ -131,7 +131,9 @@ func (p palette) footer(keys []key, width int) string {
 }
 
 func (p palette) header(left []cell, right []cell, width int) string {
-	l := append([]cell{{text: "  "}, {text: " pr-radar ", style: lipgloss.NewStyle().Bold(true).Foreground(p.pillFg).Background(p.pillBg)}}, left...)
+	// The radar comes from the icon set Ghostty ships with. Ghostty draws an
+	// icon two cells wide when a space follows it, so it shows larger.
+	l := append([]cell{{text: "  "}, {text: "\U000F0437", style: lipgloss.NewStyle().Foreground(p.accent)}, {text: "   "}, {text: " pr-radar ", style: lipgloss.NewStyle().Bold(true).Foreground(p.pillFg).Background(p.pillBg)}}, left...)
 	return render(spread(l, append(right, cell{text: "  "}), width), width, nil)
 }
 

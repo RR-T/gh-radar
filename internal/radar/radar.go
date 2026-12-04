@@ -45,6 +45,22 @@ type PR struct {
 	Group     Group     `json:"group,omitempty"`
 	Reviewers []string  `json:"reviewers,omitempty"` // my PRs: who is or was asked
 	Again     bool      `json:"again,omitempty"`     // review list: author asked me again
+	Stack     Stack     `json:"stack,omitempty"`
+}
+
+// Stack is where a PR sits in a GitHub stack. Number is 0 when it isn't in one.
+type Stack struct {
+	Number int `json:"number,omitempty"` // the stack's number in its repo
+	Pos    int `json:"pos,omitempty"`    // 1 sits on the base branch, 2 on top of 1, and so on
+	Size   int `json:"size,omitempty"`
+}
+
+// StackKey names a PR's stack, or is empty when it isn't in one.
+func (p PR) StackKey() string {
+	if p.Stack.Number == 0 {
+		return ""
+	}
+	return p.Repo + "@" + strconv.Itoa(p.Stack.Number)
 }
 
 // Key identifies a PR across checks.
@@ -76,6 +92,7 @@ type Raw struct {
 	Requests  []Request
 	Reviews   []Review
 	CIState   string // GitHub's statusCheckRollup state, or empty
+	Stack     Stack
 }
 
 // Snapshot is everything one check found, before filtering.
@@ -99,7 +116,7 @@ func ciOf(state string) CI {
 }
 
 func base(r Raw) PR {
-	return PR{Repo: r.Repo, Number: r.Number, Title: r.Title, URL: r.URL, Author: r.Author, Draft: r.Draft, CI: ciOf(r.CIState), Since: r.CreatedAt}
+	return PR{Repo: r.Repo, Number: r.Number, Title: r.Title, URL: r.URL, Author: r.Author, Draft: r.Draft, CI: ciOf(r.CIState), Since: r.CreatedAt, Stack: r.Stack}
 }
 
 // ClassifyReview turns a PR I've been asked to review into a row.
@@ -217,8 +234,8 @@ type View struct {
 	HiddenDrafts int
 }
 
-// Apply filters and sorts a snapshot. Review requests are limited to watched
-// repos; my own PRs show from every repo.
+// Apply filters and sorts a snapshot. Both lists are limited to watched repos
+// (nil means every repo).
 func Apply(s Snapshot, f Filters) View {
 	var v View
 	watched := map[string]bool{}
@@ -232,6 +249,9 @@ func Apply(s Snapshot, f Filters) View {
 		v.Review = append(v.Review, p)
 	}
 	for _, p := range s.Mine {
+		if f.Watched != nil && !watched[p.Repo] {
+			continue
+		}
 		if p.Draft && !f.ShowDrafts {
 			v.HiddenDrafts++
 			continue
@@ -250,7 +270,50 @@ func Apply(s Snapshot, f Filters) View {
 		}
 		return a.Since.After(b.Since)
 	})
+	v.Review, v.Mine = keepStacksTogether(v.Review), keepStacksTogether(v.Mine)
 	return v
+}
+
+// keepStacksTogether moves each stack's PRs up to where its first one sits,
+// bottom of the stack first.
+func keepStacksTogether(prs []PR) []PR {
+	stacks := map[string][]PR{}
+	for _, p := range prs {
+		if k := p.StackKey(); k != "" {
+			stacks[k] = append(stacks[k], p)
+		}
+	}
+	if len(stacks) == 0 {
+		return prs
+	}
+	out := make([]PR, 0, len(prs))
+	done := map[string]bool{}
+	for _, p := range prs {
+		k := p.StackKey()
+		switch {
+		case k == "":
+			out = append(out, p)
+		case !done[k]:
+			done[k] = true
+			members := stacks[k]
+			sort.SliceStable(members, func(i, j int) bool { return members[i].Stack.Pos < members[j].Stack.Pos })
+			out = append(out, members...)
+		}
+	}
+	return out
+}
+
+// StackBelow returns the PRs in pr's stack from the bottom up to and
+// including pr, as far as they are in prs.
+func StackBelow(prs []PR, pr PR) []PR {
+	var out []PR
+	for _, p := range prs {
+		if k := pr.StackKey(); k != "" && p.StackKey() == k && p.Stack.Pos <= pr.Stack.Pos {
+			out = append(out, p)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Stack.Pos < out[j].Stack.Pos })
+	return out
 }
 
 // Count returns how many of my PRs are in a group.

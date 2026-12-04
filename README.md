@@ -17,6 +17,7 @@ make install   # builds into ~/.local/bin
 ```sh
 pr-radar         # open the screen
 pr-radar check   # one quiet check, for do-things
+pr-radar demo    # the screen with made-up PRs and stacks, to try things safely
 ```
 
 The screen has two tabs:
@@ -24,7 +25,7 @@ The screen has two tabs:
 - **To review**: PRs where you personally were asked to review, from the repos you've picked.
   Team requests are left out. A PR comes back if the author asks you to review it again
   (marked ↻).
-- **My PRs**: your open PRs from every repo, grouped as changes requested, approved, awaiting
+- **My PRs**: your open PRs in the repos you watch, grouped as changes requested, approved, awaiting
   review, or no reviewer. Drafts are hidden unless you turn them on.
 
 Each row shows CI status and how long it has been waiting. Things that happened since you last

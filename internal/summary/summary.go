@@ -43,9 +43,14 @@ func loadCache() map[string]entry {
 	return m
 }
 
-// Key names one version of a PR, so new commits get a fresh summary.
-func Key(repo string, number int, headSHA string) string {
-	return fmt.Sprintf("%s#%d@%s", repo, number, headSHA)
+// Key names one version of a PR, so new commits get a fresh summary. A
+// changes-requested summary also changes when new reviews or comments arrive.
+func Key(repo string, number int, d github.Detail, changes bool) string {
+	k := fmt.Sprintf("%s#%d@%s", repo, number, d.HeadSHA)
+	if changes {
+		k += fmt.Sprintf("+changes:%d:%d", len(d.Reviews), len(d.Threads))
+	}
+	return k
 }
 
 // Cached returns a saved summary for this version of the PR, if there is one.
@@ -77,9 +82,19 @@ Write 2 or 3 short sentences of plain English: what it changes and why, and anyt
 reviewer should watch out for. No preamble, no headings, no bullet points, no markdown.
 Never use em dashes or en dashes.`
 
-// Write asks Claude for a summary and saves it.
-func Write(ctx context.Context, repo string, number int, title string, d github.Detail) (string, error) {
-	key := Key(repo, number, d.HeadSHA)
+const changesInstructions = `Reviewers have asked for changes on this pull request. Help its author
+see quickly what they need to do.
+First write one short sentence of plain English saying what the PR does.
+Then a blank line, then each thing the reviewers want changed, one per line, starting with "- ".
+Merge points that say the same thing, leave out praise and anything already resolved, and
+mention the file when it helps. Keep each point to one short sentence.
+No preamble, no headings, no markdown other than the "- " at the start of each point.
+Never use em dashes or en dashes.`
+
+// Write asks Claude for a summary and saves it. With changes set, it says
+// briefly what the PR does and then what the reviewers want changed.
+func Write(ctx context.Context, repo string, number int, title string, d github.Detail, changes bool) (string, error) {
+	key := Key(repo, number, d, changes)
 	diff, err := github.FetchDiff(ctx, repo, number, diffLimit)
 	if err != nil {
 		diff = "(diff not available)"
@@ -92,8 +107,13 @@ func Write(ctx context.Context, repo string, number int, title string, d github.
 		commits = append(commits, "- "+c.Headline)
 	}
 	var in bytes.Buffer
-	fmt.Fprintf(&in, "%s\n\nTitle: %s\nRepo: %s\nSize: +%d -%d in %d files\n\nDescription:\n%s\n\nCommits:\n%s\n\nDiff:\n%s\n",
-		instructions, title, repo, d.Additions, d.Deletions, d.ChangedFiles, orNone(d.Body), strings.Join(commits, "\n"), diff)
+	if changes {
+		in.WriteString(changesInstructions + "\n\n" + feedback(d))
+	} else {
+		in.WriteString(instructions)
+	}
+	fmt.Fprintf(&in, "\n\nTitle: %s\nRepo: %s\nSize: +%d -%d in %d files\n\nDescription:\n%s\n\nCommits:\n%s\n\nDiff:\n%s\n",
+		title, repo, d.Additions, d.Deletions, d.ChangedFiles, orNone(d.Body), strings.Join(commits, "\n"), diff)
 
 	cmd := exec.CommandContext(ctx, "claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence")
 	cmd.Stdin = &in
@@ -108,7 +128,7 @@ func Write(ctx context.Context, repo string, number int, title string, d github.
 		}
 		return "", fmt.Errorf("Claude failed: %s", lastLine(stderr.String(), err))
 	}
-	text := strings.Join(strings.Fields(out.String()), " ")
+	text := tidy(out.String())
 	if text == "" {
 		return "", fmt.Errorf("Claude returned nothing")
 	}
@@ -129,4 +149,38 @@ func lastLine(s string, err error) string {
 		return l
 	}
 	return err.Error()
+}
+
+// feedback lists the reviews asking for changes and the open line comments.
+func feedback(d github.Detail) string {
+	var b strings.Builder
+	b.WriteString("Reviews:\n")
+	for _, r := range d.Reviews {
+		if r.State == "CHANGES_REQUESTED" || (r.State == "COMMENTED" && strings.TrimSpace(r.Body) != "") {
+			fmt.Fprintf(&b, "- %s (%s): %s\n", r.Author, strings.ToLower(r.State), orNone(r.Body))
+		}
+	}
+	b.WriteString("\nOpen line comments:\n")
+	for _, t := range d.Threads {
+		if t.Resolved {
+			continue
+		}
+		for _, c := range t.Comments {
+			fmt.Fprintf(&b, "- %s:%d, %s: %s\n", t.Path, t.Line, c.Author, c.Body)
+		}
+	}
+	return b.String()
+}
+
+// tidy trims each line and keeps at most one blank line between paragraphs.
+func tidy(s string) string {
+	var out []string
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		l = strings.Join(strings.Fields(l), " ")
+		if l == "" && (len(out) == 0 || out[len(out)-1] == "") {
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -61,12 +62,33 @@ type Detail struct {
 	Checks       []Check
 	Pending      []string // reviewers asked who haven't answered
 	Files        []string
+	Stack        *StackInfo // nil when the PR isn't in a stack
+}
+
+// StackInfo is the whole stack a PR is in, bottom first.
+type StackInfo struct {
+	Number  int
+	Base    string
+	Entries []StackEntry
+}
+
+// StackEntry is one PR in a stack.
+type StackEntry struct {
+	Pos      int
+	Number   int
+	Title    string
+	State    string // OPEN, MERGED, CLOSED
+	Draft    bool
+	Decision string // APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty
 }
 
 const detailQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       body baseRefName headRefOid additions deletions changedFiles
+      stack { number baseRefName entries(first: 30) { nodes {
+        position pullRequest { number title state isDraft reviewDecision }
+      } } }
       files(first: 60) { nodes { path } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
       reviews(last: 40) { nodes { author { login } state body submittedAt } }
@@ -116,7 +138,23 @@ func FetchDetail(ctx context.Context, repo string, number int) (Detail, error) {
 				Additions    int    `json:"additions"`
 				Deletions    int    `json:"deletions"`
 				ChangedFiles int    `json:"changedFiles"`
-				Files        struct {
+				Stack        *struct {
+					Number      int    `json:"number"`
+					BaseRefName string `json:"baseRefName"`
+					Entries     struct {
+						Nodes []struct {
+							Position    int `json:"position"`
+							PullRequest struct {
+								Number         int    `json:"number"`
+								Title          string `json:"title"`
+								State          string `json:"state"`
+								IsDraft        bool   `json:"isDraft"`
+								ReviewDecision string `json:"reviewDecision"`
+							} `json:"pullRequest"`
+						} `json:"nodes"`
+					} `json:"entries"`
+				} `json:"stack"`
+				Files struct {
 					Nodes []struct {
 						Path string `json:"path"`
 					} `json:"nodes"`
@@ -180,6 +218,14 @@ func FetchDetail(ctx context.Context, repo string, number int) (Detail, error) {
 	d := Detail{
 		Body: strings.TrimSpace(pr.Body), Base: pr.BaseRefName, HeadSHA: pr.HeadRefOid,
 		Additions: pr.Additions, Deletions: pr.Deletions, ChangedFiles: pr.ChangedFiles,
+	}
+	if st := pr.Stack; st != nil {
+		d.Stack = &StackInfo{Number: st.Number, Base: st.BaseRefName}
+		for _, e := range st.Entries.Nodes {
+			q := e.PullRequest
+			d.Stack.Entries = append(d.Stack.Entries, StackEntry{e.Position, q.Number, q.Title, q.State, q.IsDraft, q.ReviewDecision})
+		}
+		sort.Slice(d.Stack.Entries, func(i, j int) bool { return d.Stack.Entries[i].Pos < d.Stack.Entries[j].Pos })
 	}
 	for _, f := range pr.Files.Nodes {
 		d.Files = append(d.Files, f.Path)
