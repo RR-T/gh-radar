@@ -212,7 +212,7 @@ func (m *model) gotReady(msg readyMsg) tea.Cmd {
 	}
 	m.done = fmt.Sprintf("%s #%d is ready for review", m.repoName(msg.pr.Repo), msg.pr.Number)
 	if group == radar.NoReview {
-		m.done += ", press a to ask someone"
+		m.done += ", press a to assign reviewer"
 	}
 	return nil
 }
