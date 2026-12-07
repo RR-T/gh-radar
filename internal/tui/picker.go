@@ -77,8 +77,18 @@ func (pk *picker) suggested() map[string]bool {
 	return out
 }
 
-// shown is the people matching the filter: GitHub's suggestions first, then
-// everyone else by name.
+func (pk *picker) requested() map[string]bool {
+	out := map[string]bool{}
+	if pk.info != nil {
+		for _, p := range pk.info.Requested {
+			out[p.Login] = true
+		}
+	}
+	return out
+}
+
+// shown is the people matching the filter: those already asked first, then
+// GitHub's suggestions, then everyone else by name.
 func (pk *picker) shown() []github.Person {
 	if pk.people == nil {
 		return nil
@@ -89,6 +99,7 @@ func (pk *picker) shown() []github.Person {
 		for _, l := range pk.info.Skip {
 			skip[l] = true
 		}
+		all = append(all, pk.info.Requested...)
 		all = append(all, pk.info.Suggested...)
 	}
 	rest := append([]github.Person(nil), pk.people...)
@@ -156,11 +167,11 @@ func (m model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		pk.sending, pk.err = true, nil
-		pr, prID := pk.pr, pk.info.ID
+		pr, info := pk.pr, *pk.info
 		send := func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			return requestedMsg{pr, logins, src.requestReviews(ctx, prID, ids)}
+			return requestedMsg{pr, logins, src.requestReviews(ctx, info, ids)}
 		}
 		return m, tea.Batch(send, m.spin.Tick)
 	case "backspace":
@@ -196,6 +207,11 @@ func (m *model) gotPRReview(msg prReviewMsg) {
 			return
 		}
 		pk.info = &msg.info
+		// Start with whoever is already asked ticked, so unticking someone
+		// stops asking them.
+		for _, p := range msg.info.Requested {
+			pk.picked[p.Login] = true
+		}
 	}
 }
 
@@ -221,7 +237,7 @@ func (m *model) gotRequested(msg requestedMsg) tea.Cmd {
 		}
 		m.applyFilters()
 	}
-	m.done = fmt.Sprintf("Asked %s to review %s #%d", "@"+strings.Join(msg.logins, ", @"), m.repoName(msg.pr.Repo), msg.pr.Number)
+	m.done = fmt.Sprintf("Reviewers now %s on %s #%d", "@"+strings.Join(msg.logins, ", @"), m.repoName(msg.pr.Repo), msg.pr.Number)
 	return nil
 }
 
@@ -240,6 +256,9 @@ func (m model) pickerBox(base string) string {
 		return acc.Render("│ ") + body + strings.Repeat(" ", max(0, inner-ansi.StringWidth(body))) + acc.Render(" │")
 	}
 	title := " Ask for a review "
+	if pk.info != nil && len(pk.info.Requested) > 0 {
+		title = " Change reviewers "
+	}
 	box := []string{acc.Render("╭─") + acc.Bold(true).Render(title) + acc.Render(strings.Repeat("─", max(0, w-3-len(title)))+"╮"), edge(nil)}
 	box = append(box,
 		edge([]cell{p.c(fmt.Sprintf("%s #%d", m.repoName(pk.pr.Repo), pk.pr.Number), p.dim), p.c("  "+pk.pr.Title, p.fg)}),
@@ -253,7 +272,7 @@ func (m model) pickerBox(base string) string {
 		box = append(box, edge([]cell{p.c(m.spin.View()+" ", p.accent), p.c("Loading who can review in "+pk.pr.Repo, p.dim)}))
 	default:
 		box = append(box, edge([]cell{p.c("Filter  ", p.dim), p.b(pk.filter, p.fg), p.c("▏", p.accent)}), edge(nil))
-		shown, sugg := pk.shown(), pk.suggested()
+		shown, sugg, asked := pk.shown(), pk.suggested(), pk.requested()
 		if len(shown) == 0 {
 			box = append(box, edge([]cell{p.c("Nobody matches", p.dim)}))
 			listRows--
@@ -270,7 +289,10 @@ func (m model) pickerBox(base string) string {
 				mark, bg = "› ", p.selBg
 			}
 			cells := []cell{p.b(mark, p.accent), tick, p.b(fit("@"+per.Login, 22), p.fg), p.c(fit(per.Name, inner-40), p.dim)}
-			if sugg[per.Login] {
+			switch {
+			case asked[per.Login]:
+				cells = append(cells, p.c(" asked", p.amber))
+			case sugg[per.Login]:
 				cells = append(cells, p.c(" suggested", p.accent))
 			}
 			box = append(box, edge(cells, bg))
@@ -288,7 +310,9 @@ func (m model) pickerBox(base string) string {
 	}
 	_, logins := pk.chosen()
 	ask := "ask"
-	if len(logins) > 0 {
+	if pk.info != nil && len(pk.info.Requested) > 0 {
+		ask = "save"
+	} else if len(logins) > 0 {
 		ask = fmt.Sprintf("ask %d", len(logins))
 	}
 	var keys []cell

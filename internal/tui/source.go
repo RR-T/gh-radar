@@ -19,10 +19,11 @@ type source struct {
 	mergeStack     func(ctx context.Context, pr radar.PR) error
 	fetchPeople    func(ctx context.Context, repo string) ([]github.Person, error)
 	fetchPRReview  func(ctx context.Context, repo string, number int) (github.PRReview, error)
-	requestReviews func(ctx context.Context, prID string, userIDs []string) error
+	requestReviews func(ctx context.Context, pr github.PRReview, userIDs []string) error
+	markReady      func(ctx context.Context, repo string, number int) error
 }
 
-var src = source{github.FetchPRs, github.FetchDetail, summary.Cached, summary.Write, github.Merge, mergeStack, github.FetchPeople, github.FetchPRReview, github.RequestReviews}
+var src = source{github.FetchPRs, github.FetchDetail, summary.Cached, summary.Write, github.Merge, mergeStack, github.FetchPeople, github.FetchPRReview, github.RequestReviews, github.MarkReady}
 
 // demo is true while running on made-up PRs: nothing is saved and settings
 // stay closed.

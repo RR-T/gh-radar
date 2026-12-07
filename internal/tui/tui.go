@@ -32,6 +32,10 @@ type (
 		method string
 		err    error
 	}
+	readyMsg struct {
+		pr  radar.PR
+		err error
+	}
 )
 
 type model struct {
@@ -61,8 +65,10 @@ type model struct {
 	confirm  *radar.PR  // waiting for y/n to merge this one
 	stackUp  []radar.PR // with confirm: the stack's PRs being merged with it, bottom first
 	merging  *radar.PR
-	mergingN int                  // how many PRs, when merging a stack
-	done     string               // a green note in the bottom bar until the next key
+	mergingN int       // how many PRs, when merging a stack
+	done     string    // a green note in the bottom bar until the next key
+	readyAsk *radar.PR // waiting for y/n to take this one out of draft
+	readying *radar.PR
 	mergeErr *mergeFail           // shown in a box until closed
 	gone     map[string]time.Time // PRs merged here, hidden while GitHub's search catches up
 }
@@ -174,7 +180,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin.Style = m.spin.Style.Foreground(m.pal.accent)
 		return m, nil
 	case spinner.TickMsg:
-		if m.loading || m.merging != nil || (m.settings != nil && m.settings.loading) || (m.panel != nil && (m.panel.loading() || m.panel.sumLoading)) || (m.picker != nil && (m.picker.loading() || m.picker.sending)) {
+		if m.loading || m.merging != nil || m.readying != nil || (m.settings != nil && m.settings.loading) || (m.panel != nil && (m.panel.loading() || m.panel.sumLoading)) || (m.picker != nil && (m.picker.loading() || m.picker.sending)) {
 			var cmd tea.Cmd
 			m.spin, cmd = m.spin.Update(msg)
 			return m, cmd
@@ -221,7 +227,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case mergedMsg:
 		m.merging = nil
 		if msg.err != nil {
-			m.mergeErr = &mergeFail{msg.pr, mergeProblem(msg.err)}
+			m.mergeErr = &mergeFail{msg.pr, "Couldn't merge", mergeProblem(msg.err)}
 			return m, nil
 		}
 		if m.gone == nil {
@@ -239,6 +245,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.err = nil
 		return m, m.refresh()
+	case readyMsg:
+		return m, m.gotReady(msg)
 	case reposMsg:
 		if m.settings != nil {
 			m.settings.loaded(msg)
@@ -278,13 +286,29 @@ func (m model) mainKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.readyAsk != nil {
+		pr := *m.readyAsk
+		m.readyAsk = nil
+		if msg.String() == "y" {
+			m.readying = &pr
+			return m, tea.Batch(markReady(pr), m.spin.Tick)
+		}
+		return m, nil
+	}
 	m.done = ""
 	switch msg.String() {
 	case "a":
-		if m.tab != 1 || len(rows) == 0 || m.showHelp || rows[m.cursor[1]].Group != radar.NoReview {
+		if m.tab != 1 || len(rows) == 0 || m.showHelp {
 			return m, nil
 		}
 		return m, m.openPicker(rows[m.cursor[1]])
+	case "d":
+		if m.tab != 1 || len(rows) == 0 || m.showHelp || m.readying != nil || !rows[m.cursor[1]].Draft {
+			return m, nil
+		}
+		pr := rows[m.cursor[1]]
+		m.readyAsk = &pr
+		return m, nil
 	case "m":
 		if m.tab != 1 || len(rows) == 0 || m.merging != nil || m.showHelp {
 			return m, nil
@@ -420,13 +444,24 @@ func (m model) mainView() string {
 	}, w)...)
 
 	footer := []key{{"tab", "switch"}, {"↑/↓", "move"}, {"enter", "open"}, {"space", "summary"}, {"r", "refresh"}, {"s", "settings"}, {"?", "help"}, {"q", "quit"}}
-	if rows := m.rows(1); m.tab == 1 && len(rows) > 0 && m.mergeable(rows[m.cursor[1]]) {
-		footer = append(footer[:4], append([]key{{"m", "merge"}}, footer[4:]...)...)
-	} else if m.tab == 1 && len(rows) > 0 && rows[m.cursor[1]].Group == radar.NoReview {
-		footer = append(footer[:4], append([]key{{"a", "ask for review"}}, footer[4:]...)...)
+	if rows := m.rows(1); m.tab == 1 && len(rows) > 0 {
+		pr := rows[m.cursor[1]]
+		extra := []key{{"a", "reviewers"}}
+		switch {
+		case m.mergeable(pr):
+			extra = []key{{"m", "merge"}}
+		case pr.Draft:
+			extra = append([]key{{"d", "ready for review"}}, extra...)
+		case pr.Group == radar.NoReview:
+			extra = []key{{"a", "ask for review"}}
+		}
+		footer = append(footer[:4], append(extra, footer[4:]...)...)
 	}
 	if m.confirm != nil {
 		footer = []key{{"y", "merge"}, {"n", "cancel"}}
+	}
+	if m.readyAsk != nil {
+		footer = []key{{"y", "ready"}, {"n", "cancel"}}
 	}
 
 	switch {
@@ -720,7 +755,8 @@ func (m model) helpLines() []string {
 		row("Keys", p.c("tab", p.fg), p.c(" switch list   ", p.dim), p.c("↑/↓ j/k", p.fg), p.c(" move   ", p.dim), p.c("g/G", p.fg), p.c(" top/bottom   ", p.dim), p.c("enter/o", p.fg), p.c(" open in browser", p.dim)),
 		row("", p.c("space", p.fg), p.c(" summary of the selected PR, written by Claude when you open it", p.dim)),
 		row("", p.c("m", p.fg), p.c(" merge your selected PR once it's approved (asks first); in a stack, merges everything below it too", p.dim)),
-		row("", p.c("a", p.fg), p.c(" ask people to review your selected PR, when nobody has been asked yet", p.dim)),
+		row("", p.c("a", p.fg), p.c(" ask people to review your selected PR, or change who's asked", p.dim)),
+		row("", p.c("d", p.fg), p.c(" take your selected draft PR out of draft (asks first)", p.dim)),
 		row("Stacks", p.c("┌ ├ └", p.accent), p.c(" PRs in one GitHub stack, bottom first, with their place in it", p.dim)),
 		row("", p.c("r", p.fg), p.c(" refresh now   ", p.dim), p.c("s", p.fg), p.c(" settings   ", p.dim), p.c("q", p.fg), p.c(" quit", p.dim)),
 	}

@@ -51,3 +51,35 @@ func Merge(ctx context.Context, repo string, number int) (string, error) {
 	}
 	return map[string]string{"MERGE": "merge commit", "SQUASH": "squash", "REBASE": "rebase"}[method], nil
 }
+
+const readyMutation = `mutation($id: ID!) {
+  markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } }
+}`
+
+// MarkReady takes a PR out of draft.
+func MarkReady(ctx context.Context, repo string, number int) error {
+	owner, nm, ok := strings.Cut(repo, "/")
+	if !ok {
+		return fmt.Errorf("bad repo name %q", repo)
+	}
+	c, err := client()
+	if err != nil {
+		return err
+	}
+	var info struct {
+		Repository struct {
+			PullRequest struct {
+				ID string `json:"id"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	vars := map[string]interface{}{"owner": owner, "name": nm, "number": number}
+	if err := c.DoWithContext(ctx, mergeInfoQuery, vars, &info); err != nil {
+		return wrap(err)
+	}
+	var out struct{}
+	if err := c.DoWithContext(ctx, readyMutation, map[string]interface{}{"id": info.Repository.PullRequest.ID}, &out); err != nil {
+		return wrap(err)
+	}
+	return nil
+}

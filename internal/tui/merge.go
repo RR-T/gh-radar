@@ -17,6 +17,7 @@ import (
 
 type mergeFail struct {
 	pr     radar.PR
+	title  string
 	reason string
 }
 
@@ -40,6 +41,12 @@ func (m model) mergeBar() string {
 		pr := m.confirm
 		left = []cell{p.b(" Merge ", p.accent), p.b(fmt.Sprintf("%s #%d", m.repoName(pr.Repo), pr.Number), p.fg), p.c("  "+pr.Title, p.dim)}
 		right = []cell{p.b("y", p.green), p.c(" merge   ", p.dim), p.b("n", p.red), p.c(" cancel ", p.dim)}
+	case m.readyAsk != nil:
+		pr := m.readyAsk
+		left = []cell{p.b(" Ready for review ", p.accent), p.b(fmt.Sprintf("%s #%d", m.repoName(pr.Repo), pr.Number), p.fg), p.c("  "+pr.Title, p.dim)}
+		right = []cell{p.b("y", p.green), p.c(" ready   ", p.dim), p.b("n", p.red), p.c(" cancel ", p.dim)}
+	case m.readying != nil:
+		left = []cell{{text: " " + m.spin.View() + " "}, p.c(fmt.Sprintf("Marking %s #%d ready for review", m.repoName(m.readying.Repo), m.readying.Number), p.fg)}
 	case m.merging != nil:
 		what := fmt.Sprintf("Merging %s #%d", m.repoName(m.merging.Repo), m.merging.Number)
 		if m.mergingN > 1 {
@@ -69,7 +76,7 @@ func (m model) mergeErrBox(base string) string {
 	edge := func(cells []cell) string {
 		return red.Render("│ ") + ansi.Truncate(render(cells, inner, nil), inner, "…") + strings.Repeat(" ", max(0, inner-widthOf(cells))) + red.Render(" │")
 	}
-	title := " Couldn't merge "
+	title := " " + f.title + " "
 	box := []string{red.Render("╭─") + red.Bold(true).Render(title) + red.Render(strings.Repeat("─", max(0, w-3-len(title)))+"╮"), edge(nil)}
 	box = append(box, edge([]cell{p.c(fmt.Sprintf("%s #%d", f.pr.Repo, f.pr.Number), p.dim)}))
 	box = append(box, edge([]cell{p.b(f.pr.Title, p.fg)}), edge(nil))
@@ -175,4 +182,37 @@ func stackMark(rows []radar.PR, i int) string {
 		glyph = "└"
 	}
 	return fmt.Sprintf("%s %d/%d ", glyph, pr.Stack.Pos, pr.Stack.Size)
+}
+
+func markReady(pr radar.PR) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		return readyMsg{pr, src.markReady(ctx, pr.Repo, pr.Number)}
+	}
+}
+
+// gotReady shows the PR as out of draft straight away; the next check
+// confirms it.
+func (m *model) gotReady(msg readyMsg) tea.Cmd {
+	m.readying = nil
+	if msg.err != nil {
+		m.mergeErr = &mergeFail{msg.pr, "Couldn't mark ready", mergeProblem(msg.err)}
+		return nil
+	}
+	group := msg.pr.Group
+	if m.snap != nil {
+		for i, p := range m.snap.Mine {
+			if p.Key() == msg.pr.Key() {
+				m.snap.Mine[i].Draft = false
+				group = p.Group
+			}
+		}
+		m.applyFilters()
+	}
+	m.done = fmt.Sprintf("%s #%d is ready for review", m.repoName(msg.pr.Repo), msg.pr.Number)
+	if group == radar.NoReview {
+		m.done += ", press a to ask someone"
+	}
+	return nil
 }

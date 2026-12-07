@@ -18,6 +18,9 @@ type PRReview struct {
 	ID        string
 	Suggested []Person // GitHub's suggestions, usually from who last changed these files
 	Skip      []string // you and the PR's author, who can't be asked
+	Requested []Person // people already asked who haven't answered yet
+	Teams     []string // teams already asked, kept when the people change
+	AddOnly   bool     // someone's already asked who can't be listed here, so only add people
 }
 
 type personNode struct {
@@ -84,6 +87,9 @@ const prReviewQuery = `query($owner: String!, $name: String!, $number: Int!) {
       id
       author { login }
       suggestedReviewers { reviewer { id login name } }
+      reviewRequests(first: 100) {
+        nodes { requestedReviewer { __typename ... on User { id login name } ... on Team { id } } }
+      }
     }
   }
 }`
@@ -107,6 +113,14 @@ func FetchPRReview(ctx context.Context, repo string, number int) (PRReview, erro
 				SuggestedReviewers []struct {
 					Reviewer personNode `json:"reviewer"`
 				} `json:"suggestedReviewers"`
+				ReviewRequests struct {
+					Nodes []struct {
+						Reviewer *struct {
+							Type string `json:"__typename"`
+							personNode
+						} `json:"requestedReviewer"`
+					} `json:"nodes"`
+				} `json:"reviewRequests"`
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
@@ -119,21 +133,34 @@ func FetchPRReview(ctx context.Context, repo string, number int) (PRReview, erro
 	for _, s := range pr.SuggestedReviewers {
 		out.Suggested = append(out.Suggested, s.Reviewer.person())
 	}
+	for _, n := range pr.ReviewRequests.Nodes {
+		switch r := n.Reviewer; {
+		case r != nil && r.Type == "User":
+			out.Requested = append(out.Requested, r.person())
+		case r != nil && r.Type == "Team" && r.ID != "":
+			out.Teams = append(out.Teams, r.ID)
+		default:
+			out.AddOnly = true // a bot, or a team this login can't see
+		}
+	}
 	return out, nil
 }
 
-const requestReviewsMutation = `mutation($id: ID!, $users: [ID!]) {
-  requestReviews(input: {pullRequestId: $id, userIds: $users, union: true}) { clientMutationId }
+const requestReviewsMutation = `mutation($id: ID!, $users: [ID!], $teams: [ID!], $union: Boolean) {
+  requestReviews(input: {pullRequestId: $id, userIds: $users, teamIds: $teams, union: $union}) { clientMutationId }
 }`
 
-// RequestReviews asks people to review a PR, keeping anyone already asked.
-func RequestReviews(ctx context.Context, prID string, userIDs []string) error {
+// RequestReviews makes the people asked to review a PR exactly userIDs:
+// new people are asked, anyone left out is no longer asked, and teams already
+// asked stay. Picking someone who already reviewed asks them again. When the
+// PR has a request that can't be listed, it only adds people.
+func RequestReviews(ctx context.Context, pr PRReview, userIDs []string) error {
 	c, err := client()
 	if err != nil {
 		return err
 	}
 	var out struct{}
-	vars := map[string]interface{}{"id": prID, "users": userIDs}
+	vars := map[string]interface{}{"id": pr.ID, "users": userIDs, "teams": pr.Teams, "union": pr.AddOnly}
 	if err := c.DoWithContext(ctx, requestReviewsMutation, vars, &out); err != nil {
 		return wrap(err)
 	}

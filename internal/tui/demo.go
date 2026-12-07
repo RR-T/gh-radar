@@ -50,12 +50,17 @@ func RunDemo() error {
 		},
 		fetchPRReview: func(ctx context.Context, repo string, number int) (github.PRReview, error) {
 			time.Sleep(300 * time.Millisecond)
-			return github.PRReview{ID: repo + "#" + fmt.Sprint(number), Skip: []string{"you"},
+			return github.PRReview{ID: repo + "#" + fmt.Sprint(number), Skip: []string{"you"}, Requested: d.waitingOn(repo, number),
 				Suggested: []github.Person{{ID: "u1", Login: "lee-m", Name: "Lee Morgan"}, {ID: "u2", Login: "sam-k", Name: "Sam Khan"}}}, nil
 		},
-		requestReviews: func(ctx context.Context, prID string, userIDs []string) error {
+		requestReviews: func(ctx context.Context, pr github.PRReview, userIDs []string) error {
 			time.Sleep(800 * time.Millisecond)
-			d.asked(prID, userIDs)
+			d.asked(pr.ID, userIDs)
+			return nil
+		},
+		markReady: func(ctx context.Context, repo string, number int) error {
+			time.Sleep(700 * time.Millisecond)
+			d.ready(repo, number)
 			return nil
 		},
 		mergeStack: func(ctx context.Context, pr radar.PR) error {
@@ -96,6 +101,7 @@ func newDemoData() *demoData {
 			{Repo: "vaiie/web", Number: 89, Title: "Move settings into the nav drawer", CI: radar.CIFail, Since: h(25), Group: radar.Approved, Reviewers: []string{"jo-p"}, Stack: st(7, 2, 2)},
 			{Repo: "vaiie/infra", Number: 57, Title: "Move staging slot to node 24", CI: radar.CIPass, Since: h(1), Group: radar.Approved, Reviewers: []string{"lee-m"}},
 			{Repo: "vaiie/web", Number: 90, Title: "Empty states for the settings page", CI: radar.CINone, Since: h(48), Group: radar.NoReview},
+			{Repo: "vaiie/api", Number: 415, Title: "Spike: stream exports as they build", CI: radar.CIPending, Since: h(3), Group: radar.NoReview, Draft: true},
 		},
 	}
 }
@@ -106,17 +112,51 @@ func (d *demoData) snapshot() radar.Snapshot {
 	return radar.Snapshot{At: time.Now(), Me: "you", Review: append([]radar.PR(nil), d.rev...), Mine: append([]radar.PR(nil), d.mine...)}
 }
 
+var demoPeople = map[string]github.Person{
+	"u1": {ID: "u1", Login: "lee-m", Name: "Lee Morgan"}, "u2": {ID: "u2", Login: "sam-k", Name: "Sam Khan"},
+	"u3": {ID: "u3", Login: "alex-b", Name: "Alex Brown"}, "u4": {ID: "u4", Login: "jo-p", Name: "Jo Patel"},
+	"u5": {ID: "u5", Login: "kim-t", Name: "Kim Tran"}, "u6": {ID: "u6", Login: "ray-d", Name: "Ray Dean"},
+}
+
+// waitingOn is who a demo PR is still waiting on.
+func (d *demoData) waitingOn(repo string, number int) []github.Person {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []github.Person
+	for _, p := range d.mine {
+		if p.Repo == repo && p.Number == number && p.Group == radar.Awaiting {
+			for _, l := range p.Reviewers {
+				for _, per := range demoPeople {
+					if per.Login == l {
+						out = append(out, per)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (d *demoData) ready(repo string, number int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i, p := range d.mine {
+		if p.Repo == repo && p.Number == number {
+			d.mine[i].Draft = false
+		}
+	}
+}
+
 // asked moves a demo PR to waiting once someone is asked to review it.
 func (d *demoData) asked(key string, ids []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	logins := map[string]string{"u1": "lee-m", "u2": "sam-k", "u3": "alex-b", "u4": "jo-p", "u5": "kim-t", "u6": "ray-d"}
 	for i, p := range d.mine {
 		if p.Key() == key {
 			d.mine[i].Group = radar.Awaiting
 			d.mine[i].Reviewers = nil
 			for _, id := range ids {
-				d.mine[i].Reviewers = append(d.mine[i].Reviewers, logins[id])
+				d.mine[i].Reviewers = append(d.mine[i].Reviewers, demoPeople[id].Login)
 			}
 		}
 	}
