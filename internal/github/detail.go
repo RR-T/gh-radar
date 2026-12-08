@@ -282,7 +282,7 @@ func checkOf(typename, name, status, conclusion, context, state string) Check {
 
 // FetchDiff gets the PR's diff, cut to at most limit bytes.
 func FetchDiff(ctx context.Context, repo string, number, limit int) (string, error) {
-	c, err := api.NewRESTClient(api.ClientOptions{Headers: map[string]string{"Accept": "application/vnd.github.v3.diff"}})
+	c, err := api.NewRESTClient(api.ClientOptions{Transport: transport, Headers: map[string]string{"Accept": "application/vnd.github.v3.diff"}})
 	if err != nil {
 		return "", ErrAuth
 	}

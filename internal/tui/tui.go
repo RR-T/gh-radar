@@ -133,15 +133,29 @@ func (m *model) refresh() tea.Cmd {
 	return m.startFetch()
 }
 
+// applyFilters rebuilds both lists. The selection stays on the same PR even
+// when the list reorders; if that PR has gone (say it was just merged), it
+// stays in the same place.
 func (m *model) applyFilters() {
+	var picked [2]string
+	for t := range m.cursor {
+		if rows := m.rows(t); m.cursor[t] < len(rows) {
+			picked[t] = rows[m.cursor[t]].Key()
+		}
+	}
 	if m.snap != nil {
 		m.view = radar.Apply(*m.snap, m.cfg.Filters())
 		m.view.Mine = m.withoutGone(m.view.Mine)
 		m.view.Review = m.withoutGone(m.view.Review)
 	}
 	for t := range m.cursor {
-		n := len(m.rows(t))
-		m.cursor[t] = max(0, min(m.cursor[t], n-1))
+		rows := m.rows(t)
+		for i, pr := range rows {
+			if pr.Key() == picked[t] {
+				m.cursor[t] = i
+			}
+		}
+		m.cursor[t] = max(0, min(m.cursor[t], len(rows)-1))
 	}
 }
 

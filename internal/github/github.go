@@ -4,6 +4,7 @@ package github
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -124,8 +125,18 @@ func (n prNode) raw() radar.Raw {
 	return r
 }
 
+// transport is shared by every request, so a connection to GitHub is reused
+// between checks. It pings a reused connection that has gone quiet, so one
+// left dead by a network change (such as a VPN connecting) is dropped rather
+// than waited on.
+var transport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
+	return t
+}()
+
 func client() (*api.GraphQLClient, error) {
-	c, err := api.DefaultGraphQLClient()
+	c, err := api.NewGraphQLClient(api.ClientOptions{Transport: transport})
 	if err != nil {
 		if strings.Contains(err.Error(), "token") || strings.Contains(err.Error(), "auth") {
 			return nil, ErrAuth
@@ -139,6 +150,12 @@ func wrap(err error) error {
 	var he *api.HTTPError
 	if errors.As(err, &he) && he.StatusCode == 401 {
 		return ErrAuth
+	}
+	var ge *api.GraphQLError
+	if !errors.As(err, &he) && !errors.As(err, &ge) {
+		// No answer from GitHub at all, so the network may have changed.
+		// Drop saved connections so the retry opens a fresh one.
+		transport.CloseIdleConnections()
 	}
 	return err
 }
