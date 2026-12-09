@@ -76,8 +76,19 @@ func (m *model) openPanel() tea.Cmd {
 		d, err := src.fetchDetail(ctx, pr.Repo, pr.Number)
 		return detailMsg{key, d, err}
 	}
-	return tea.Batch(fetch, m.spin.Tick)
+	// Something may have changed since the list was last fetched, so bring it
+	// up to date behind the panel. Skipped if it was fetched moments ago, so
+	// flicking through PRs doesn't refetch every time.
+	var again tea.Cmd
+	if m.snap == nil || time.Since(m.snap.At) > panelRefreshAfter {
+		again = m.refresh()
+	}
+	return tea.Batch(fetch, m.spin.Tick, again)
 }
+
+// panelRefreshAfter is how old the list must be before opening a panel
+// refreshes it.
+const panelRefreshAfter = 30 * time.Second
 
 // gotDetail fills the panel and starts the Claude summary unless one is saved
 // for this version of the PR.
