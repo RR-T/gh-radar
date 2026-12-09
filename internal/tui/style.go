@@ -120,6 +120,18 @@ func ago(t time.Time, now time.Time) string {
 type key struct{ k, desc string }
 
 func (p palette) footer(keys []key, width int) string {
+	// When the keys don't fit, drop the ones everyone already knows first.
+	for _, obvious := range []string{"↑/↓", "tab", "r"} {
+		if footerWidth(keys) <= width {
+			break
+		}
+		for i, k := range keys {
+			if k.k == obvious {
+				keys = append(keys[:i:i], keys[i+1:]...)
+				break
+			}
+		}
+	}
 	cells := []cell{{text: "  "}}
 	for i, k := range keys {
 		if i > 0 {
@@ -128,6 +140,18 @@ func (p palette) footer(keys []key, width int) string {
 		cells = append(cells, p.b(k.k, p.dim), p.c(" "+k.desc, p.dim))
 	}
 	return ansi.Truncate(render(cells, width, nil), width, "…")
+}
+
+// footerWidth is how wide footer draws keys.
+func footerWidth(keys []key) int {
+	w := 2
+	for i, k := range keys {
+		if i > 0 {
+			w += 3
+		}
+		w += ansi.StringWidth(k.k) + 1 + ansi.StringWidth(k.desc)
+	}
+	return w
 }
 
 func (p palette) header(left []cell, right []cell, width int) string {

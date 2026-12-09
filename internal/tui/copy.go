@@ -3,6 +3,7 @@ package tui
 import (
 	"os/exec"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/RR-T/gh-radar/internal/radar"
@@ -17,12 +18,18 @@ func (m *model) copyBranch(pr radar.PR) tea.Cmd {
 		return nil
 	}
 	m.done = "Copied " + pr.Branch
+	m.doneGen++
+	gen := m.doneGen
+	expire := tea.Tick(2*time.Second, func(time.Time) tea.Msg { return doneExpiredMsg{gen} })
 	if _, err := exec.LookPath("pbcopy"); err == nil {
 		cmd := exec.Command("pbcopy")
 		cmd.Stdin = strings.NewReader(pr.Branch)
 		if cmd.Run() == nil {
-			return nil
+			return expire
 		}
 	}
-	return tea.SetClipboard(pr.Branch)
+	return tea.Batch(tea.SetClipboard(pr.Branch), expire)
 }
+
+// doneExpiredMsg clears a note in the bottom bar after a moment.
+type doneExpiredMsg struct{ gen int }

@@ -55,7 +55,6 @@ func (m model) mergeBar() string {
 		left = []cell{{text: " " + m.spin.View() + " "}, p.c(what, p.fg)}
 	case m.done != "":
 		left = []cell{p.b(" ✓ ", p.green), p.c(m.done, p.fg)}
-		right = []cell{p.c("any key to dismiss ", p.dim)}
 		bg = p.okBg
 	default:
 		return ""

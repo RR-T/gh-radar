@@ -67,6 +67,7 @@ type model struct {
 	merging  *radar.PR
 	mergingN int       // how many PRs, when merging a stack
 	done     string    // a green note in the bottom bar until the next key
+	doneGen  int       // bumps with each note that clears itself, so older timers are ignored
 	readyAsk *radar.PR // waiting for y/n to take this one out of draft
 	readying *radar.PR
 	mergeErr *mergeFail           // shown in a box until closed
@@ -202,6 +203,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case clockMsg:
 		return m, clock()
+	case doneExpiredMsg:
+		if msg.gen == m.doneGen {
+			m.done = ""
+		}
+		return m, nil
 	case refreshMsg:
 		if msg.gen != m.gen {
 			return m, nil
@@ -461,7 +467,7 @@ func (m model) mainView() string {
 		{"My PRs", count(len(m.view.Mine)), m.tab == 1},
 	}, w)...)
 
-	footer := []key{{"tab", "switch"}, {"↑/↓", "move"}, {"enter", "open"}, {"space", "summary"}, {"r", "refresh"}, {"s", "settings"}, {"?", "help"}, {"q", "quit"}}
+	footer := []key{{"tab", "switch"}, {"↑/↓", "move"}, {"enter", "open"}, {"space", "summary"}, {"c", "copy branch"}, {"r", "refresh"}, {"s", "settings"}, {"?", "help"}, {"q", "quit"}}
 	if rows := m.rows(1); m.tab == 1 && len(rows) > 0 {
 		pr := rows[m.cursor[1]]
 		extra := []key{{"a", "reviewers"}}
