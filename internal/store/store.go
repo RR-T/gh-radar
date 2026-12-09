@@ -55,7 +55,7 @@ func (c Config) Filters() radar.Filters {
 // Refresh is how often the screen refreshes while open.
 func (c Config) Refresh() time.Duration {
 	if c.RefreshMinutes <= 0 {
-		return 10 * time.Minute
+		return 5 * time.Minute
 	}
 	return time.Duration(c.RefreshMinutes) * time.Minute
 }
@@ -129,7 +129,7 @@ func save(path string, v interface{}) error {
 
 // LoadConfig returns the settings, or the defaults if there are none yet.
 func LoadConfig() (Config, error) {
-	c := Config{Notify: Notify{true, true, true, true}, RefreshMinutes: 10}
+	c := Config{Notify: Notify{true, true, true, true}, RefreshMinutes: 5, ShowDrafts: true}
 	_, err := load(configPath(), &c)
 	return c, err
 }

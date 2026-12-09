@@ -38,9 +38,9 @@ The screen has two tabs:
   Team requests are left out. A PR comes back if the author asks you to review it again
   (marked ↻).
 - **My PRs**: your open PRs in the repos you watch, grouped as changes requested, approved, awaiting
-  review, or no reviewer. Drafts are hidden unless you turn them on.
+  review, or no reviewer. Drafts show unless you turn them off in settings.
 
-Each row shows CI status and how long it has been waiting. Things that happened since you last
+Each row shows CI status and how long it has been waiting. Press `c` to copy the selected PR's branch name. Things that happened since you last
 opened pr-radar are marked ●. Press `?` for the full key list and what each symbol means.
 
 The first time you open it, settings open so you can pick repos. You can come back to them with

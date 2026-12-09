@@ -22,7 +22,7 @@ const (
 
 const prFields = `
 fragment pr on PullRequest {
-  number title url isDraft createdAt
+  number title url isDraft createdAt headRefName
   repository { nameWithOwner }
   author { login }
   reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
@@ -53,12 +53,13 @@ type prNode struct {
 	StackEntry *struct {
 		Position int `json:"position"`
 	} `json:"stackEntry"`
-	Number     int       `json:"number"`
-	Title      string    `json:"title"`
-	URL        string    `json:"url"`
-	IsDraft    bool      `json:"isDraft"`
-	CreatedAt  time.Time `json:"createdAt"`
-	Repository struct {
+	Number      int       `json:"number"`
+	Title       string    `json:"title"`
+	URL         string    `json:"url"`
+	IsDraft     bool      `json:"isDraft"`
+	HeadRefName string    `json:"headRefName"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Repository  struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"repository"`
 	Author         *login `json:"author"`
@@ -101,7 +102,7 @@ func name(l *login) string {
 func (n prNode) raw() radar.Raw {
 	r := radar.Raw{
 		Repo: n.Repository.NameWithOwner, Number: n.Number, Title: n.Title, URL: n.URL,
-		Author: name(n.Author), Draft: n.IsDraft, CreatedAt: n.CreatedAt,
+		Author: name(n.Author), Draft: n.IsDraft, CreatedAt: n.CreatedAt, Branch: n.HeadRefName,
 	}
 	for _, q := range n.ReviewRequests.Nodes {
 		if l := name(q.RequestedReviewer); l != "" {

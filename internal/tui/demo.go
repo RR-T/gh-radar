@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,7 +110,25 @@ func newDemoData() *demoData {
 func (d *demoData) snapshot() radar.Snapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return radar.Snapshot{At: time.Now(), Me: "you", Review: append([]radar.PR(nil), d.rev...), Mine: append([]radar.PR(nil), d.mine...)}
+	s := radar.Snapshot{At: time.Now(), Me: "you", Review: append([]radar.PR(nil), d.rev...), Mine: append([]radar.PR(nil), d.mine...)}
+	for _, l := range [][]radar.PR{s.Review, s.Mine} {
+		for i := range l {
+			l[i].Branch = demoBranch(l[i].Title)
+		}
+	}
+	return s
+}
+
+// demoBranch makes up a branch name from a PR title.
+func demoBranch(title string) string {
+	words := strings.Fields(strings.ToLower(title))
+	if len(words) > 4 {
+		words = words[:4]
+	}
+	for i, w := range words {
+		words[i] = strings.Trim(w, ":,.")
+	}
+	return "feature/" + strings.Join(words, "-")
 }
 
 var demoPeople = map[string]github.Person{

@@ -131,6 +131,9 @@ func (m model) panelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.panel = nil
 	case "enter", "o":
 		_ = exec.Command("open", pn.pr.URL).Start()
+	case "c":
+		m.panel = nil
+		return m, m.copyBranch(pn.pr)
 	case "up", "k":
 		pn.scroll = max(0, pn.scroll-1)
 	case "down", "j":
@@ -178,7 +181,7 @@ func (m model) overlay(base string) string {
 		box = append(box, edge(c))
 	}
 	keys := []cell{}
-	for i, k := range []key{{"↑/↓", "scroll"}, {"enter", "open PR"}, {"space", "close"}} {
+	for i, k := range []key{{"↑/↓", "scroll"}, {"enter", "open PR"}, {"c", "copy branch"}, {"space", "close"}} {
 		if i > 0 {
 			keys = append(keys, p.c(" • ", p.faint))
 		}

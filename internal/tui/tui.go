@@ -356,6 +356,10 @@ func (m model) mainKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if len(rows) > 0 {
 			_ = exec.Command("open", rows[m.cursor[m.tab]].URL).Start()
 		}
+	case "c":
+		if len(rows) > 0 {
+			return m, m.copyBranch(rows[m.cursor[m.tab]])
+		}
 	case "r":
 		if m.loading {
 			return m, nil
@@ -768,6 +772,7 @@ func (m model) helpLines() []string {
 		"",
 		row("Keys", p.c("tab", p.fg), p.c(" switch list   ", p.dim), p.c("↑/↓ j/k", p.fg), p.c(" move   ", p.dim), p.c("g/G", p.fg), p.c(" top/bottom   ", p.dim), p.c("enter/o", p.fg), p.c(" open in browser", p.dim)),
 		row("", p.c("space", p.fg), p.c(" summary of the selected PR, written by Claude when you open it", p.dim)),
+		row("", p.c("c", p.fg), p.c(" copy the selected PR's branch name", p.dim)),
 		row("", p.c("m", p.fg), p.c(" merge your selected PR once it's approved (asks first); in a stack, merges everything below it too", p.dim)),
 		row("", p.c("a", p.fg), p.c(" ask people to review your selected PR, or change who's asked", p.dim)),
 		row("", p.c("d", p.fg), p.c(" take your selected draft PR out of draft (asks first)", p.dim)),

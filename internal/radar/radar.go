@@ -40,6 +40,7 @@ type PR struct {
 	URL       string    `json:"url"`
 	Author    string    `json:"author"`
 	Draft     bool      `json:"draft"`
+	Branch    string    `json:"branch,omitempty"`
 	CI        CI        `json:"ci"`
 	Since     time.Time `json:"since"` // what the age column counts from
 	Group     Group     `json:"group,omitempty"`
@@ -87,6 +88,7 @@ type Raw struct {
 	URL       string
 	Author    string
 	Draft     bool
+	Branch    string
 	CreatedAt time.Time
 	Pending   []string // people with an open review request (teams left out)
 	Requests  []Request
@@ -116,7 +118,7 @@ func ciOf(state string) CI {
 }
 
 func base(r Raw) PR {
-	return PR{Repo: r.Repo, Number: r.Number, Title: r.Title, URL: r.URL, Author: r.Author, Draft: r.Draft, CI: ciOf(r.CIState), Since: r.CreatedAt, Stack: r.Stack}
+	return PR{Repo: r.Repo, Number: r.Number, Title: r.Title, URL: r.URL, Author: r.Author, Draft: r.Draft, Branch: r.Branch, CI: ciOf(r.CIState), Since: r.CreatedAt, Stack: r.Stack}
 }
 
 // ClassifyReview turns a PR I've been asked to review into a row.
