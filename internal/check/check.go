@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RR-T/gh-pr-radar/internal/github"
-	"github.com/RR-T/gh-pr-radar/internal/radar"
-	"github.com/RR-T/gh-pr-radar/internal/store"
+	"github.com/RR-T/gh-radar/internal/github"
+	"github.com/RR-T/gh-radar/internal/radar"
+	"github.com/RR-T/gh-radar/internal/store"
 )
 
 // Run does one check and writes its lines to w.

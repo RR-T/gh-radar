@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/RR-T/gh-pr-radar/internal/check"
-	"github.com/RR-T/gh-pr-radar/internal/tui"
+	"github.com/RR-T/gh-radar/internal/check"
+	"github.com/RR-T/gh-radar/internal/tui"
 )
 
 func main() {

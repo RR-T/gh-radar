@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/RR-T/gh-pr-radar/internal/radar"
+	"github.com/RR-T/gh-radar/internal/radar"
 )
 
 // Notify says which events send a notification.

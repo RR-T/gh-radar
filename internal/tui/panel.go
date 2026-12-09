@@ -12,9 +12,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/RR-T/gh-pr-radar/internal/github"
-	"github.com/RR-T/gh-pr-radar/internal/radar"
-	"github.com/RR-T/gh-pr-radar/internal/summary"
+	"github.com/RR-T/gh-radar/internal/github"
+	"github.com/RR-T/gh-radar/internal/radar"
+	"github.com/RR-T/gh-radar/internal/summary"
 	"github.com/charmbracelet/x/ansi"
 )
 

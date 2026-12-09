@@ -12,14 +12,14 @@ pr-radar is a `gh` extension, so it uses your own `gh` login. You need:
 - Claude Code, signed in, for the summaries (everything else works without it)
 
 ```sh
-gh extension install RR-T/gh-pr-radar
-gh extension upgrade pr-radar   # get the latest version
+gh extension install RR-T/gh-radar
+gh extension upgrade radar   # get the latest version
 ```
 
-To type `pr-radar` instead of `gh pr-radar`, add an alias to your shell:
+To type `pr-radar` instead of `gh radar`, add an alias to your shell:
 
 ```sh
-alias pr-radar='gh pr-radar'
+alias pr-radar='gh radar'
 ```
 
 To build it from source instead, you need Go: `make install` builds into `~/.local/bin`.
@@ -27,9 +27,9 @@ To build it from source instead, you need Go: `make install` builds into `~/.loc
 ## Use
 
 ```sh
-pr-radar         # open the screen
-pr-radar check   # one quiet check, for do-things
-pr-radar demo    # the screen with made-up PRs and stacks, to try things safely
+gh radar         # open the screen
+gh radar check   # one quiet check, for do-things
+gh radar demo    # the screen with made-up PRs and stacks, to try things safely
 ```
 
 The screen has two tabs:

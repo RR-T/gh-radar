@@ -8,8 +8,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/RR-T/gh-pr-radar/internal/github"
-	"github.com/RR-T/gh-pr-radar/internal/store"
+	"github.com/RR-T/gh-radar/internal/github"
+	"github.com/RR-T/gh-radar/internal/store"
 )
 
 type reposMsg struct {

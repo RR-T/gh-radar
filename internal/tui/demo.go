@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RR-T/gh-pr-radar/internal/github"
-	"github.com/RR-T/gh-pr-radar/internal/radar"
+	"github.com/RR-T/gh-radar/internal/github"
+	"github.com/RR-T/gh-radar/internal/radar"
 )
 
 // RunDemo opens the screen on made-up PRs, including two stacks, so it can be

@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/RR-T/gh-pr-radar/internal/github"
+	"github.com/RR-T/gh-radar/internal/github"
 )
 
 const diffLimit = 40_000

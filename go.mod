@@ -1,4 +1,4 @@
-module github.com/RR-T/gh-pr-radar
+module github.com/RR-T/gh-radar
 
 go 1.27.4
 

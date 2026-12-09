@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/RR-T/gh-pr-radar/internal/radar"
+	"github.com/RR-T/gh-radar/internal/radar"
 )
 
 // copyBranch puts a PR's branch name on the clipboard and says so in the

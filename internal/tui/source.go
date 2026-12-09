@@ -3,9 +3,9 @@ package tui
 import (
 	"context"
 
-	"github.com/RR-T/gh-pr-radar/internal/github"
-	"github.com/RR-T/gh-pr-radar/internal/radar"
-	"github.com/RR-T/gh-pr-radar/internal/summary"
+	"github.com/RR-T/gh-radar/internal/github"
+	"github.com/RR-T/gh-radar/internal/radar"
+	"github.com/RR-T/gh-radar/internal/summary"
 )
 
 // source is everything the screen asks of GitHub and Claude. The demo swaps
