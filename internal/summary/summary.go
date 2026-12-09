@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -43,12 +45,14 @@ func loadCache() map[string]entry {
 	return m
 }
 
-// Key names one version of a PR, so new commits get a fresh summary. A
-// changes-requested summary also changes when new reviews or comments arrive.
+// Key names one version of a PR and its discussion, so new commits, reviews,
+// comments or resolved threads all get a fresh summary.
 func Key(repo string, number int, d github.Detail, changes bool) string {
-	k := fmt.Sprintf("%s#%d@%s", repo, number, d.HeadSHA)
+	h := fnv.New64a()
+	h.Write([]byte(discussion(d)))
+	k := fmt.Sprintf("%s#%d@%s+talk:%x", repo, number, d.HeadSHA, h.Sum64())
 	if changes {
-		k += fmt.Sprintf("+changes:%d:%d", len(d.Reviews), len(d.Threads))
+		k += "+changes"
 	}
 	return k
 }
@@ -79,15 +83,22 @@ func save(key, text string) {
 
 const instructions = `Summarise this pull request for a teammate deciding whether to look at it now.
 Write 2 or 3 short sentences of plain English: what it changes and why, and anything a
-reviewer should watch out for. No preamble, no headings, no bullet points, no markdown.
+reviewer should watch out for.
+Then, only if the discussion below has something worth knowing (an open question, a point
+still being argued, a concern nobody has answered, or where things stand after the latest
+comments), add a blank line and up to 3 points about it, one per line, starting with "- ".
+Focus on the most recent comments, say who raised each point, and leave out praise, anything
+already resolved, and routine output from bots. If there is nothing worth knowing, write no points.
+No preamble, no headings, no markdown other than the "- " at the start of each point.
 Never use em dashes or en dashes.`
 
 const changesInstructions = `Reviewers have asked for changes on this pull request. Help its author
 see quickly what they need to do.
 First write one short sentence of plain English saying what the PR does.
 Then a blank line, then each thing the reviewers want changed, one per line, starting with "- ".
-Merge points that say the same thing, leave out praise and anything already resolved, and
-mention the file when it helps. Keep each point to one short sentence.
+Merge points that say the same thing, leave out praise, anything already resolved and routine
+output from bots, and mention the file when it helps. Later comments can settle or replace
+earlier asks, so go by where the discussion ended up. Keep each point to one short sentence.
 No preamble, no headings, no markdown other than the "- " at the start of each point.
 Never use em dashes or en dashes.`
 
@@ -108,10 +119,11 @@ func Write(ctx context.Context, repo string, number int, title string, d github.
 	}
 	var in bytes.Buffer
 	if changes {
-		in.WriteString(changesInstructions + "\n\n" + feedback(d))
+		in.WriteString(changesInstructions)
 	} else {
 		in.WriteString(instructions)
 	}
+	in.WriteString("\n\n" + discussion(d))
 	fmt.Fprintf(&in, "\n\nTitle: %s\nRepo: %s\nSize: +%d -%d in %d files\n\nDescription:\n%s\n\nCommits:\n%s\n\nDiff:\n%s\n",
 		title, repo, d.Additions, d.Deletions, d.ChangedFiles, orNone(d.Body), strings.Join(commits, "\n"), diff)
 
@@ -151,23 +163,57 @@ func lastLine(s string, err error) string {
 	return err.Error()
 }
 
-// feedback lists the reviews asking for changes and the open line comments.
-func feedback(d github.Detail) string {
-	var b strings.Builder
-	b.WriteString("Reviews:\n")
-	for _, r := range d.Reviews {
-		if r.State == "CHANGES_REQUESTED" || (r.State == "COMMENTED" && strings.TrimSpace(r.Body) != "") {
-			fmt.Fprintf(&b, "- %s (%s): %s\n", r.Author, strings.ToLower(r.State), orNone(r.Body))
-		}
+// talkLimit is how many of the latest reviews and comments Claude sees, and
+// bodyLimit how much of each.
+const (
+	talkLimit = 30
+	bodyLimit = 800
+)
+
+// discussion lists the latest reviews, open line comments and conversation
+// comments, oldest first, with their times so Claude can tell what came last.
+func discussion(d github.Detail) string {
+	type item struct {
+		at   time.Time
+		text string
 	}
-	b.WriteString("\nOpen line comments:\n")
+	var items []item
+	add := func(at time.Time, where, author, label, body string) {
+		body = strings.Join(strings.Fields(body), " ")
+		if len(body) > bodyLimit {
+			body = body[:bodyLimit] + "..."
+		}
+		items = append(items, item{at, fmt.Sprintf("- %s %s%s (%s): %s", at.Format("2006-01-02 15:04"), where, author, label, body)})
+	}
+	for _, r := range d.Reviews {
+		if r.State == "PENDING" || (r.State == "COMMENTED" && r.Body == "") {
+			continue
+		}
+		add(r.At, "", r.Author, "review, "+strings.ToLower(strings.ReplaceAll(r.State, "_", " ")), orNone(r.Body))
+	}
 	for _, t := range d.Threads {
 		if t.Resolved {
 			continue
 		}
 		for _, c := range t.Comments {
-			fmt.Fprintf(&b, "- %s:%d, %s: %s\n", t.Path, t.Line, c.Author, c.Body)
+			add(c.At, fmt.Sprintf("%s:%d, ", t.Path, t.Line), c.Author, "open line comment", c.Body)
 		}
+	}
+	for _, c := range d.Comments {
+		add(c.At, "", c.Author, "comment", c.Body)
+	}
+	if len(items) == 0 {
+		return "Discussion: (none)\n"
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].at.Before(items[j].at) })
+	var b strings.Builder
+	b.WriteString("Discussion, oldest first:\n")
+	if len(items) > talkLimit {
+		fmt.Fprintf(&b, "(%d earlier items left out)\n", len(items)-talkLimit)
+		items = items[len(items)-talkLimit:]
+	}
+	for _, it := range items {
+		b.WriteString(it.text + "\n")
 	}
 	return b.String()
 }
