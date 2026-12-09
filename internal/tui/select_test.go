@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/RR-T/pr-radar/internal/radar"
+	"github.com/RR-T/gh-pr-radar/internal/radar"
 )
 
 func TestSelectionFollowsPR(t *testing.T) {

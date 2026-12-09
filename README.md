@@ -6,11 +6,23 @@ background check for the do-things menu bar app.
 
 ## Install
 
-Needs Go and a working `gh` login (`gh auth login`). pr-radar uses that same login.
+pr-radar is a `gh` extension, so it uses your own `gh` login. You need:
+
+- the GitHub CLI, signed in (`gh auth login`)
+- Claude Code, signed in, for the summaries (everything else works without it)
 
 ```sh
-make install   # builds into ~/.local/bin
+gh extension install RR-T/gh-pr-radar
+gh extension upgrade pr-radar   # get the latest version
 ```
+
+To type `pr-radar` instead of `gh pr-radar`, add an alias to your shell:
+
+```sh
+alias pr-radar='gh pr-radar'
+```
+
+To build it from source instead, you need Go: `make install` builds into `~/.local/bin`.
 
 ## Use
 
@@ -70,6 +82,13 @@ what to notify about, so having the screen open never swallows a notification.
 
 ```sh
 make test
+```
+
+To release a new version, push a tag. GitHub builds it for each platform and anyone with the
+extension gets it on `gh extension upgrade`.
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 The rules for grouping PRs and spotting changes are in `internal/radar`, and they have tests.
