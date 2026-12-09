@@ -82,14 +82,11 @@ func save(key, text string) {
 }
 
 const instructions = `Summarise this pull request for a teammate deciding whether to look at it now.
-Write 2 or 3 short sentences of plain English: what it changes and why, and anything a
-reviewer should watch out for.
-Then, only if the discussion below has something worth knowing (an open question, a point
-still being argued, a concern nobody has answered, or where things stand after the latest
-comments), add a blank line and up to 3 points about it, one per line, starting with "- ".
-Focus on the most recent comments, say who raised each point, and leave out praise, anything
-already resolved, and routine output from bots. If there is nothing worth knowing, write no points.
-No preamble, no headings, no markdown other than the "- " at the start of each point.
+Write 2 or 3 short sentences of plain English in total: what it changes and why, and anything a
+reviewer should watch out for. If the latest discussion below says something worth knowing, such
+as an open question, an unanswered concern or where things stand, fold it into those sentences.
+Skip praise, resolved points and bot output.
+No preamble, no headings, no bullet points, no markdown.
 Never use em dashes or en dashes.`
 
 const changesInstructions = `Reviewers have asked for changes on this pull request. Help its author
