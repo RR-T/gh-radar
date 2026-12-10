@@ -703,7 +703,7 @@ func (m model) status(pr radar.PR) (cell, string) {
 		who := "@" + pr.Author
 		switch {
 		case pr.Again:
-			return p.c(fit("↻ asked again"+newMark, colStatus), p.accent), who
+			return p.c(fit("◆ asked again"+newMark, colStatus), p.accent), who
 		case m.isNew(pr):
 			return p.c(fit("● new", colStatus), p.pink), who
 		}
@@ -774,7 +774,7 @@ func (m model) helpLines() []string {
 		row("My PRs", p.c("✗ changes", p.red), p.c(" someone asked for changes", p.dim), sep, p.c("✓ approved", p.green), p.c(" ready to merge", p.dim)),
 		row("", p.c("○ waiting", p.amber), p.c(" a reviewer hasn't answered", p.dim), sep, p.c("- no reviewer", p.dim), p.c(" nobody asked yet", p.dim)),
 		"",
-		row("To review", p.c("↻ asked again", p.accent), p.c(" the author wants another look", p.dim), sep, p.c("● new", p.pink), p.c(" since you last opened pr-radar", p.dim)),
+		row("To review", p.c("◆ asked again", p.accent), p.c(" the author wants another look", p.dim), sep, p.c("● new", p.pink), p.c(" since you last opened pr-radar", p.dim)),
 		"",
 		row("Keys", p.c("tab", p.fg), p.c(" switch list   ", p.dim), p.c("↑/↓ j/k", p.fg), p.c(" move   ", p.dim), p.c("g/G", p.fg), p.c(" top/bottom   ", p.dim), p.c("enter/o", p.fg), p.c(" open in browser", p.dim)),
 		row("", p.c("space", p.fg), p.c(" summary of the selected PR, written by Claude when you open it", p.dim)),

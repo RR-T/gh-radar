@@ -310,7 +310,7 @@ func (m model) panelLines(inner int) [][]cell {
 	status, statusCol := "", p.dim
 	switch {
 	case pn.kind == panelAgain:
-		status, statusCol = "↻ @"+pr.Author+" asked you to review again", p.accent
+		status, statusCol = "◆ @"+pr.Author+" asked you to review again", p.accent
 	case m.tab == 0:
 		status, statusCol = "review requested by @"+pr.Author, p.fg
 	case pr.Group == radar.Changes:

@@ -36,7 +36,7 @@ The screen has two tabs:
 
 - **To review**: PRs where you personally were asked to review, from the repos you've picked.
   Team requests are left out. A PR comes back if the author asks you to review it again
-  (marked ↻).
+  (marked ◆).
 - **My PRs**: your open PRs in the repos you watch, grouped as changes requested, approved, awaiting
   review, or no reviewer. Drafts show unless you turn them off in settings.
 
