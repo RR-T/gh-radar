@@ -724,8 +724,12 @@ func (m model) status(pr radar.PR) (cell, string) {
 		newMark = ""
 	}
 	switch pr.Group {
+	case radar.Dismiss:
+		return p.c(fit("! dismiss old", colStatus), p.amber), who
 	case radar.Changes:
 		return p.c(fit("✗ changes"+newMark, colStatus), p.red), who
+	case radar.Handover:
+		return p.c(fit("○ new reviewer", colStatus), p.amber), who
 	case radar.Approved:
 		return p.c(fit("✓ approved"+newMark, colStatus), p.green), who
 	case radar.Awaiting:
@@ -773,6 +777,8 @@ func (m model) helpLines() []string {
 		"",
 		row("My PRs", p.c("✗ changes", p.red), p.c(" someone asked for changes", p.dim), sep, p.c("✓ approved", p.green), p.c(" ready to merge", p.dim)),
 		row("", p.c("○ waiting", p.amber), p.c(" a reviewer hasn't answered", p.dim), sep, p.c("- no reviewer", p.dim), p.c(" nobody asked yet", p.dim)),
+		row("", p.c("○ new reviewer", p.amber), p.c(" changes were asked for, and since then you asked someone else", p.dim)),
+		row("", p.c("! dismiss old", p.amber), p.c(" someone else approved since the changes request; dismiss it to merge", p.dim)),
 		"",
 		row("To review", p.c("◆ asked again", p.accent), p.c(" the author wants another look", p.dim), sep, p.c("● new", p.pink), p.c(" since you last opened pr-radar", p.dim)),
 		"",

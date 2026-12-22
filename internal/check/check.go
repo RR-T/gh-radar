@@ -64,7 +64,9 @@ func Print(w io.Writer, v radar.View, events []radar.Event, n store.Notify) {
 		label string
 	}{
 		{len(v.Review), "to review"},
+		{v.Count(radar.Dismiss), "review to dismiss"},
 		{v.Count(radar.Changes), "changes requested"},
+		{v.Count(radar.Handover), "with a new reviewer"},
 		{v.Count(radar.Approved), "approved"},
 		{v.Count(radar.Awaiting), "awaiting review"},
 		{v.Count(radar.NoReview), "no reviewer"},
@@ -100,6 +102,9 @@ func Message(e radar.Event) (title, body string) {
 	case radar.AskedAgain:
 		return p.Author + " asked you to review again", ref
 	case radar.GotApproved:
+		if p.Group == radar.Dismiss {
+			return p.Next + " approved, dismiss the old changes request", ref
+		}
 		return "PR approved", ref
 	case radar.GotChanges:
 		return "Changes requested", ref

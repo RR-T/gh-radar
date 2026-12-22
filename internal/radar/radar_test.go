@@ -26,9 +26,6 @@ func TestClassifyMineGroups(t *testing.T) {
 		{"asked, no answer", Raw{Pending: []string{"sam"}, Requests: []Request{{"sam", at(1)}}}, Awaiting, at(1)},
 		{"approved", Raw{Reviews: []Review{{"sam", "APPROVED", at(2)}}}, Approved, at(2)},
 		{"changes requested", Raw{Reviews: []Review{{"sam", "CHANGES_REQUESTED", at(2)}}}, Changes, at(2)},
-		{"changes beat an approval from someone else", Raw{Reviews: []Review{
-			{"lee", "APPROVED", at(3)}, {"sam", "CHANGES_REQUESTED", at(2)},
-		}}, Changes, at(2)},
 		{"later approval replaces own changes request", Raw{Reviews: []Review{
 			{"sam", "CHANGES_REQUESTED", at(1)}, {"sam", "APPROVED", at(2)},
 		}}, Approved, at(2)},
@@ -43,6 +40,30 @@ func TestClassifyMineGroups(t *testing.T) {
 			Requests: []Request{{"sam", at(1)}, {"sam", at(3)}},
 			Reviews:  []Review{{"sam", "CHANGES_REQUESTED", at(2)}},
 		}, Awaiting, at(3)},
+		{"approval after someone else's changes request needs a dismiss", Raw{Reviews: []Review{
+			{"sam", "CHANGES_REQUESTED", at(2)}, {"lee", "APPROVED", at(4)},
+		}}, Dismiss, at(4)},
+		{"a later changes request beats an earlier approval", Raw{Reviews: []Review{
+			{"lee", "APPROVED", at(2)}, {"sam", "CHANGES_REQUESTED", at(3)},
+		}}, Changes, at(3)},
+		{"approval only counts after the latest changes request", Raw{Reviews: []Review{
+			{"sam", "CHANGES_REQUESTED", at(1)}, {"lee", "APPROVED", at(2)}, {"kim", "CHANGES_REQUESTED", at(3)},
+		}}, Changes, at(3)},
+		{"someone new asked after changes", Raw{
+			Pending:  []string{"lee"},
+			Requests: []Request{{"sam", at(1)}, {"lee", at(3)}},
+			Reviews:  []Review{{"sam", "CHANGES_REQUESTED", at(2)}},
+		}, Handover, at(3)},
+		{"someone asked before the changes request isn't a handover", Raw{
+			Pending:  []string{"lee"},
+			Requests: []Request{{"sam", at(1)}, {"lee", at(1)}},
+			Reviews:  []Review{{"sam", "CHANGES_REQUESTED", at(2)}},
+		}, Changes, at(2)},
+		{"approval beats a pending handover", Raw{
+			Pending:  []string{"kim"},
+			Requests: []Request{{"lee", at(3)}, {"kim", at(3)}},
+			Reviews:  []Review{{"sam", "CHANGES_REQUESTED", at(2)}, {"lee", "APPROVED", at(4)}},
+		}, Dismiss, at(4)},
 		{"only comments so far", Raw{Reviews: []Review{{"sam", "COMMENTED", at(2)}}}, Awaiting, at(2)},
 		{"my own comments don't count", Raw{Reviews: []Review{{"me", "COMMENTED", at(2)}}}, NoReview, t0},
 	}
@@ -56,6 +77,17 @@ func TestClassifyMineGroups(t *testing.T) {
 				t.Fatalf("since = %v, want %v", p.Since, c.since)
 			}
 		})
+	}
+}
+
+func TestClassifyMineNames(t *testing.T) {
+	p := mine(Raw{Reviews: []Review{{"sam", "CHANGES_REQUESTED", at(1)}, {"lee", "APPROVED", at(2)}}})
+	if p.Next != "lee" || len(p.Blockers) != 1 || p.Blockers[0] != "sam" {
+		t.Fatalf("next %q blockers %v", p.Next, p.Blockers)
+	}
+	p = mine(Raw{Pending: []string{"lee"}, Requests: []Request{{"lee", at(2)}}, Reviews: []Review{{"sam", "CHANGES_REQUESTED", at(1)}}})
+	if p.Next != "lee" || len(p.Blockers) != 1 || p.Blockers[0] != "sam" {
+		t.Fatalf("next %q blockers %v", p.Next, p.Blockers)
 	}
 }
 

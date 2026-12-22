@@ -13,14 +13,16 @@ import (
 type Group string
 
 const (
+	Dismiss  Group = "dismiss"  // someone else approved after a changes request, which now needs dismissing
 	Changes  Group = "changes"  // someone asked for changes
+	Handover Group = "handover" // changes requested, and someone else has since been asked to review
 	Approved Group = "approved" // approved, nothing still asking for changes
 	Awaiting Group = "awaiting" // a reviewer was asked but hasn't answered
 	NoReview Group = "none"     // nobody has been asked
 )
 
 // GroupOrder is the order groups are shown and ranked in.
-var GroupOrder = []Group{Changes, Approved, Awaiting, NoReview}
+var GroupOrder = []Group{Dismiss, Changes, Handover, Approved, Awaiting, NoReview}
 
 // CI is the combined state of a PR's checks.
 type CI string
@@ -45,6 +47,8 @@ type PR struct {
 	Since     time.Time `json:"since"` // what the age column counts from
 	Group     Group     `json:"group,omitempty"`
 	Reviewers []string  `json:"reviewers,omitempty"` // my PRs: who is or was asked
+	Blockers  []string  `json:"blockers,omitempty"`  // my PRs: whose changes request still stands
+	Next      string    `json:"next,omitempty"`      // Dismiss: who approved since; Handover: who was asked since
 	Again     bool      `json:"again,omitempty"`     // review list: author asked me again
 	Stack     Stack     `json:"stack,omitempty"`
 }
@@ -142,7 +146,9 @@ func ClassifyReview(r Raw, me string) PR {
 // ClassifyMine puts one of my PRs in a group, checked in order:
 // changes requested, approved, awaiting review, no reviewer.
 // A reviewer the author has asked again counts as waiting, whatever they said
-// before.
+// before. A changes request is softened when, after it, someone else approved
+// (Dismiss: the old review needs dismissing) or someone else was asked and
+// hasn't answered yet (Handover).
 func ClassifyMine(r Raw) PR {
 	p := base(r)
 	pending := map[string]bool{}
@@ -190,9 +196,32 @@ func ClassifyMine(r Raw) PR {
 		return t, found
 	}
 
+	changesAt, blocked := latest("CHANGES_REQUESTED")
+	if blocked {
+		for l, o := range opinions {
+			if o.state == "CHANGES_REQUESTED" {
+				p.Blockers = append(p.Blockers, l)
+			}
+		}
+		sort.Strings(p.Blockers)
+	}
+
 	switch {
-	case has(latest("CHANGES_REQUESTED")):
-		p.Group, p.Since = Changes, first(latest("CHANGES_REQUESTED"))
+	case blocked:
+		p.Group, p.Since = Changes, changesAt
+		for l, o := range opinions {
+			if o.state == "APPROVED" && o.at.After(changesAt) && (p.Group != Dismiss || o.at.After(p.Since)) {
+				p.Group, p.Since, p.Next = Dismiss, o.at, l
+			}
+		}
+		if p.Group == Dismiss {
+			break
+		}
+		for _, q := range r.Requests {
+			if pending[q.Login] && q.At.After(changesAt) && (p.Group != Handover || q.At.After(p.Since)) {
+				p.Group, p.Since, p.Next = Handover, q.At, q.Login
+			}
+		}
 	case has(latest("APPROVED")):
 		p.Group, p.Since = Approved, first(latest("APPROVED"))
 	case len(pending) > 0:
@@ -330,8 +359,8 @@ func (v View) Count(g Group) int {
 }
 
 // WaitingOnMe is the number for the menu bar: PRs to review plus my PRs with
-// changes requested.
-func (v View) WaitingOnMe() int { return len(v.Review) + v.Count(Changes) }
+// changes requested or an old review to dismiss.
+func (v View) WaitingOnMe() int { return len(v.Review) + v.Count(Changes) + v.Count(Dismiss) }
 
 func has(_ time.Time, ok bool) bool       { return ok }
 func first(t time.Time, _ bool) time.Time { return t }

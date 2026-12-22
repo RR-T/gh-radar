@@ -101,6 +101,8 @@ func newDemoData() *demoData {
 			{Repo: "vaiie/web", Number: 88, Title: "New nav drawer", CI: radar.CIPass, Since: h(26), Group: radar.Approved, Reviewers: []string{"jo-p"}, Stack: st(7, 1, 2)},
 			{Repo: "vaiie/web", Number: 89, Title: "Move settings into the nav drawer", CI: radar.CIFail, Since: h(25), Group: radar.Approved, Reviewers: []string{"jo-p"}, Stack: st(7, 2, 2)},
 			{Repo: "vaiie/infra", Number: 57, Title: "Move staging slot to node 24", CI: radar.CIPass, Since: h(1), Group: radar.Approved, Reviewers: []string{"lee-m"}},
+			{Repo: "vaiie/web", Number: 91, Title: "Retry failed webhook deliveries", CI: radar.CIPass, Since: h(1), Group: radar.Dismiss, Reviewers: []string{"jo-p", "sam-k"}, Blockers: []string{"sam-k"}, Next: "jo-p"},
+			{Repo: "vaiie/api", Number: 416, Title: "Rate limit the public API", CI: radar.CIPass, Since: h(3), Group: radar.Handover, Reviewers: []string{"lee-m", "sam-k"}, Blockers: []string{"sam-k"}, Next: "lee-m"},
 			{Repo: "vaiie/web", Number: 90, Title: "Empty states for the settings page", CI: radar.CINone, Since: h(48), Group: radar.NoReview},
 			{Repo: "vaiie/api", Number: 415, Title: "Spike: stream exports as they build", CI: radar.CIPending, Since: h(3), Group: radar.NoReview, Draft: true},
 		},
@@ -233,8 +235,13 @@ func (d *demoData) detail(repo string, number int) github.Detail {
 	switch pr.Group {
 	case radar.Approved:
 		det.Reviews = []github.ReviewSummary{{Author: "lee-m", State: "APPROVED", Body: "Looks good.", At: now.Add(-time.Hour)}}
-	case radar.Changes:
+	case radar.Dismiss:
+		det.Reviews = []github.ReviewSummary{{Author: "sam-k", State: "CHANGES_REQUESTED", Body: "Back off between retries.", At: now.Add(-3 * time.Hour)}, {Author: "jo-p", State: "APPROVED", Body: "Backoff looks right now.", At: now.Add(-time.Hour)}}
+	case radar.Changes, radar.Handover:
 		det.Reviews = []github.ReviewSummary{{Author: "sam-k", State: "CHANGES_REQUESTED", Body: "Use a cursor, and cap the page size.", At: now.Add(-2 * time.Hour)}}
+		if pr.Group == radar.Handover {
+			det.Pending = []string{pr.Next}
+		}
 		det.Threads = []github.Thread{{Path: "src/AuditController.ts", Line: 42, Comments: []github.Comment{{Author: "sam-k", Body: "Cap this at 200.", At: now.Add(-2 * time.Hour)}}}}
 	case radar.Awaiting:
 		det.Pending = pr.Reviewers

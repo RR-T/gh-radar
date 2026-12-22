@@ -59,7 +59,7 @@ func Diff(prev *View, prevAt time.Time, cur View) []Event {
 		old, ok := mine[p.Key()]
 		if !ok || old.Group != p.Group {
 			switch p.Group {
-			case Approved:
+			case Approved, Dismiss:
 				out = append(out, Event{GotApproved, p})
 			case Changes:
 				out = append(out, Event{GotChanges, p})

@@ -63,7 +63,7 @@ func (m *model) openPanel() tea.Cmd {
 	pr := rows[m.cursor[m.tab]]
 	kind := panelBasic
 	switch {
-	case m.tab == 1 && pr.Group == radar.Changes:
+	case m.tab == 1 && (pr.Group == radar.Changes || pr.Group == radar.Handover):
 		kind = panelChanges
 	case m.tab == 0 && pr.Again:
 		kind = panelAgain
@@ -313,8 +313,12 @@ func (m model) panelLines(inner int) [][]cell {
 		status, statusCol = "◆ @"+pr.Author+" asked you to review again", p.accent
 	case m.tab == 0:
 		status, statusCol = "review requested by @"+pr.Author, p.fg
+	case pr.Group == radar.Dismiss:
+		status, statusCol = "! "+who(pr.Next)+" approved, dismiss "+names(pr.Blockers, who)+" changes request", p.amber
 	case pr.Group == radar.Changes:
 		status, statusCol = "✗ changes requested", p.red
+	case pr.Group == radar.Handover:
+		status, statusCol = "○ waiting on "+who(pr.Next)+", "+names(pr.Blockers, who)+" changes request still stands", p.amber
 	case pr.Group == radar.Approved:
 		status, statusCol = "✓ approved", p.green
 	case pr.Group == radar.Awaiting:
@@ -659,4 +663,16 @@ func plural(n int, word string) string {
 		return "1 " + word
 	}
 	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// names lists logins as possessives, like "@sam's" or "@sam's and @lee's".
+func names(logins []string, who func(string) string) string {
+	out := make([]string, len(logins))
+	for i, l := range logins {
+		out[i] = who(l) + "'s"
+	}
+	if len(out) > 1 {
+		return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
+	}
+	return strings.Join(out, "")
 }
